@@ -61,9 +61,6 @@ if (isProduction) {
           "'self'",
           "data:",
           "blob:",
-          "https://*.tile.openstreetmap.org",
-          "https://*.openstreetmap.org",
-          "https://*.basemaps.cartocdn.com",
           "https://unpkg.com",
           "https://*.tiles.openrailwaymap.org"
         ],
@@ -103,9 +100,6 @@ if (isProduction) {
           "'self'",
           "data:",
           "blob:",
-          "https://*.tile.openstreetmap.org",
-          "https://*.openstreetmap.org",
-          "https://*.basemaps.cartocdn.com",
           "https://unpkg.com",
           "https://*.tiles.openrailwaymap.org"
         ],
@@ -264,7 +258,7 @@ const readLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `${req.ip}-read`,
-  skip: (req) => req.method !== 'GET'
+  skip: (req) => req.method !== 'GET' || /^\/tiles\/[^/]+\/[^/]+\/[^/]+$/.test(req.path)
 });
 
 // Ogólny rate limiter

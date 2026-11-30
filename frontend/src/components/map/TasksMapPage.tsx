@@ -13,6 +13,7 @@ import { getTileProvider } from '../../config/mapConfig';
 import { api } from '../../services/api';
 import { usePermissions } from '../../hooks/usePermissions';
 import './TasksMapPage.css';
+import './mapTheme.css';
 
 // Fix Leaflet default icons (known bundler issue)
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -213,6 +214,7 @@ export const TasksMapPage: React.FC = () => {
                 <LayersControl position="topright">
                   <LayersControl.BaseLayer checked name="Mapa">
                     <TileLayer
+                      className="map-tiles"
                       attribution={tileProvider.attribution}
                       url={tileProvider.url}
                       maxZoom={tileProvider.maxZoom}

@@ -53,6 +53,7 @@ services:
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY in .env}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
       SYMFONIA_SYNC_ENABLED: ${SYMFONIA_SYNC_ENABLED:-false}
+      TILE_CACHE_DIR: /app/backend/tile-cache
     command: ["node", "dist/scripts/migrate-and-seed.js"]
     depends_on:
       db:
@@ -67,6 +68,7 @@ services:
       - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
     volumes:
       - app_uploads:/app/backend/uploads
+      - tile_cache:/app/backend/tile-cache
     depends_on:
       db:
         condition: service_healthy
@@ -154,5 +156,6 @@ volumes:
   postgres_data:
   redis_data:
   app_uploads:
+  tile_cache:
   db_backups:
   lan_certs:

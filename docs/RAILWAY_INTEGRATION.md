@@ -274,6 +274,40 @@ Na stronie mapy zadań dostępna jest przełączalna nakładka z liniami kolejow
 
 Tiles URL: `https://{s}.tiles.openrailwaymap.org/standard/{z}/{x}/{y}.png`
 
+Ta opcjonalna nakładka pozostaje bezpośrednia: ma osobnego dostawcę, politykę
+użycia i atrybucję; nie jest częścią cache OSM. Przeglądarka pobiera **mapę
+bazową** wyłącznie z `/api/tiles/{z}/{x}/{y}.png`. Backend pobiera ją z
+`https://tile.openstreetmap.org` tylko na żądanie, bez prefetchu, i pokazuje
+atrybucję OpenStreetMap. Należy ustawić `TILE_USER_AGENT` na nazwę aplikacji i
+rzeczywisty adres kontaktowy oraz przestrzegać
+[polityki kafelków OSM](https://operations.osmfoundation.org/policies/tiles/).
+
+Katalog `TILE_CACHE_DIR` zawiera `z/x/y.png` i `z/x/y.png.json` z czasem
+wygaśnięcia oraz walidatorami. Zapisy są atomowe; równoległe żądania tego
+samego kafelka współdzielą pobranie. `Cache-Control` lub `Expires` określa TTL
+ograniczony przez `TILE_CACHE_MIN_TTL` i `TILE_CACHE_MAX_TTL` (sekundy, oba
+domyślnie 604800); `no-cache` wymusza rewalidację, `no-store` i `private`
+uniemożliwiają współdzielone buforowanie. Po wygaśnięciu backend wysyła
+`If-None-Match`/`If-Modified-Since`; 304 odświeża cache. `X-Cache` przyjmuje
+`MISS`, `HIT`, `REVALIDATED` lub `STALE`. Przy 429, 5xx lub błędzie sieci
+serwowany jest przeterminowany kafelek; bez niego zwracany jest błąd 503.
+Błędy są zapamiętywane na 60 sekund. Wiele instancji backendu ma niezależne
+limity i deduplikację w pamięci: należy ograniczyć je również na poziomie
+wdrożenia.
+
+`TILE_UPSTREAM_CONCURRENCY` ogranicza pobrania (domyślnie 4), a
+`TILE_CACHE_MAX_MB` włącza godzinne usuwanie najstarszych obrazów (0 wyłącza).
+W Compose `tile_cache` jest trwałym wolumenem montowanym pod stałą ścieżką
+`/app/backend/tile-cache`; poza Compose należy wskazać zapisywalny trwały
+katalog przez `TILE_CACHE_DIR`. Statystyki i czyszczenie są dostępne wyłącznie
+dla administratorów przez `/api/tiles/cache/stats` i `DELETE /api/tiles/cache`.
+Publiczny endpoint kafelków ma limit na adres IP.
+
+Motyw husky pokazuje oryginalne kolory, grover stosuje filtr CSS tylko do
+warstwy bazowej. Filtr i kolor tła można zmienić przez zmienne
+`--map-tiles-filter-dark` i `--map-tiles-bg-dark` w `mapTheme.css`; markery,
+kontrolki i nakładka kolejowa nie są filtrowane.
+
 ---
 
 ## Hooks
