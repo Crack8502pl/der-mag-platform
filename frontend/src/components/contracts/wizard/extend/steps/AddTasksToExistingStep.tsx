@@ -203,7 +203,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('PRZEJAZD_KAT_A', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
                 <div className="form-group">
@@ -260,7 +260,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('PRZEJAZD_KAT_B', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
                 <div className="form-group">
@@ -302,7 +302,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('SKP', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
                 <div className="form-group">
@@ -344,7 +344,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('NASTAWNIA', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
                 <div className="form-group">
@@ -415,7 +415,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('LCS', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
                 <div className="form-group">
@@ -499,7 +499,7 @@ export const AddTasksToExistingStep: React.FC<AddTasksToExistingStepProps> = ({
                       const newNazwa = generateTaskName('CUID', { ...task, liniaKolejowa: code }, code);
                       onUpdateTask(subsystem.id, idx, { liniaKolejowa: code, nazwa: newNazwa });
                     }}
-                    placeholder="np. LK-1"
+                    placeholder="np. 1"
                   />
                 </div>
               </div>

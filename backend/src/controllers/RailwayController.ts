@@ -8,11 +8,64 @@ export class RailwayController {
   static async searchLines(req: Request, res: Response): Promise<void> {
     try {
       const q = req.query.q as string | undefined;
-      const lines = await railwayService.searchLines(q);
+      const activeParam = req.query.active as string | undefined;
+      const active = activeParam === undefined || activeParam === 'true'
+        ? true
+        : activeParam === 'false'
+          ? false
+          : activeParam === 'all'
+            ? undefined
+            : null;
+      if (active === null) {
+        res.status(400).json({ success: false, message: 'Parametr active musi mieć wartość true, false lub all.' });
+        return;
+      }
+      const lines = await railwayService.searchLines(
+        q,
+        active,
+        req.query.corridor as string | undefined
+      );
       res.json({ success: true, data: lines });
     } catch (error: any) {
       console.error('RailwayController.searchLines error:', error);
       res.status(500).json({ success: false, message: 'Błąd serwera' });
+    }
+  }
+
+  /** GET /api/railway/corridors — lista korytarzy z segmentami i liniami */
+  static async getCorridors(_req: Request, res: Response): Promise<void> {
+    try {
+      const corridors = await railwayService.getCorridors();
+      res.json({ success: true, data: corridors });
+    } catch (error) {
+      console.error('RailwayController.getCorridors error:', error);
+      res.status(500).json({ success: false, message: 'Nie udało się pobrać korytarzy kolejowych.' });
+    }
+  }
+
+  /** GET /api/railway/corridors/:code/lines — linie w korytarzu */
+  static async getLinesForCorridor(req: Request, res: Response): Promise<void> {
+    try {
+      const lines = await railwayService.getLinesForCorridor(req.params.code);
+      res.json({ success: true, data: lines });
+    } catch (error) {
+      console.error('RailwayController.getLinesForCorridor error:', error);
+      res.status(500).json({ success: false, message: 'Nie udało się pobrać linii korytarza.' });
+    }
+  }
+
+  /** GET /api/railway/corridors/:code — szczegóły korytarza */
+  static async getCorridorByCode(req: Request, res: Response): Promise<void> {
+    try {
+      const corridor = await railwayService.getCorridorByCode(req.params.code);
+      if (!corridor) {
+        res.status(404).json({ success: false, message: `Korytarz ${req.params.code} nie znaleziony.` });
+        return;
+      }
+      res.json({ success: true, data: corridor });
+    } catch (error) {
+      console.error('RailwayController.getCorridorByCode error:', error);
+      res.status(500).json({ success: false, message: 'Nie udało się pobrać szczegółów korytarza.' });
     }
   }
 
@@ -61,14 +114,18 @@ export class RailwayController {
   /** POST /api/railway/validate-km — walidacja kilometrażu { km, lineCode } */
   static async validateKilometraz(req: Request, res: Response): Promise<void> {
     try {
-      const { km, lineCode } = req.body as { km: number; lineCode: string };
+      const { km, lineCode, usePlkRange } = req.body as {
+        km: number;
+        lineCode: string;
+        usePlkRange?: boolean;
+      };
       if (km === undefined || !lineCode) {
         res.status(400).json({ success: false, message: 'Brak wymaganych pól: km, lineCode' });
         return;
       }
-      const result = await railwayService.validateKilometraz(Number(km), lineCode);
+      const result = await railwayService.validateKilometraz(Number(km), lineCode, usePlkRange === true);
       res.json({ success: true, data: result });
-    } catch (error: any) {
+    } catch (error) {
       console.error('RailwayController.validateKilometraz error:', error);
       res.status(500).json({ success: false, message: 'Błąd serwera' });
     }

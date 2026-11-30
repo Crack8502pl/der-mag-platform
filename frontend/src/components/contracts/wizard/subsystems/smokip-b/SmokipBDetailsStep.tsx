@@ -133,7 +133,7 @@ export const SmokipBDetailsStep: React.FC<SmokipBDetailsStepProps> = ({
                 <RailwayLineSelect
                   value={detail.liniaKolejowa || ''}
                   onChange={(code) => onUpdateTask(subsystemIndex, idx, { liniaKolejowa: code })}
-                  placeholder="np. LK-221, E-20"
+                  placeholder="np. 1 lub E 20"
                 />
                 {detectedRailwayLine && !detail.liniaKolejowa && (
                   <small className="form-help text-success">

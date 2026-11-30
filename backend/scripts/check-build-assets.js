@@ -6,6 +6,7 @@ for (const relative of [
   'assets/fonts/NotoSans-Regular.ttf',
   'assets/fonts/NotoSans-Bold.ttf',
   'assets/fonts/OFL.txt',
+  'seeds/grover_railway_seed_2026-11-30.json',
 ]) {
   const asset = path.resolve(__dirname, '../dist', relative);
   if (!fs.existsSync(asset)) {

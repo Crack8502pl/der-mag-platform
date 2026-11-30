@@ -2,11 +2,17 @@
 
 ## Źródła danych
 
-Platforma korzysta wyłącznie z otwartych/public domain danych kolejowych:
+Linie i korytarze są importowane z pliku `backend/src/seeds/grover_railway_seed_2026-11-30.json`, opracowanego na podstawie **Regulaminu sieci PKP PLK 2026/2027**: załącznik 1 (wersja 22), punkty 2.14 i 2.6. Stan danych: 30.11.2026.
+
+`otherManager` opisuje linie zarządzane poza PLK: `KRAJ` oznacza linię poza zarządem PLK, a `KRAJ/PLK` — linię innego zarządcy przekazaną PLK do eksploatacji. `manager` zachowuje zgodność starego API: dla pustego `otherManager` przyjmuje `PKP PLK S.A.`, a w pozostałych przypadkach jego wartość.
+
+Przypisania i przebieg korytarzy AGC/AGTC są **wyliczone** na podstawie danych wejściowych i oznaczone `derived`; nie są bezpośrednio danymi PLK.
+
+Platforma korzysta także z otwartych/public domain danych kolejowych:
 
 | Źródło | Dane | Licencja |
 |--------|------|----------|
-| **Urząd Transportu Kolejowego (UTK)** | Lista linii kolejowych PKP PLK S.A. (kod, nazwa, km od/do) | Dane publiczne |
+| **PKP PLK S.A.** | Regulamin sieci 2026/2027 (załącznik 1, punkty 2.14 i 2.6) | Dane publiczne |
 | **OpenStreetMap / Overpass API** | Stacje, posterunki, przystanki (`railway=station`, `railway=halt`) | ODbL |
 | **OpenRailwayMap** | Wizualna warstwa tiles linii kolejowych | CC-BY-SA 2.0 |
 
@@ -21,13 +27,22 @@ Platforma korzysta wyłącznie z otwartych/public domain danych kolejowych:
 | Kolumna | Typ | Opis |
 |---------|-----|------|
 | `id` | SERIAL PK | Identyfikator |
-| `code` | VARCHAR(20) UNIQUE | Kod linii np. `LK-221`, `E-20` |
+| `code` | VARCHAR(20) UNIQUE | Kanoniczny numer linii, np. `1`, `91` |
 | `name` | VARCHAR(200) | Nazwa np. `Tłuszcz – Ostrów Mazowiecka` |
 | `km_from` | DECIMAL(8,3) | Km początkowy |
 | `km_to` | DECIMAL(8,3) | Km końcowy |
+| `km_from_plk`, `km_to_plk` | DECIMAL(8,3) | Zakres kilometrażu PLK; wartości ujemne są dozwolone |
 | `length_km` | DECIMAL(8,3) | Długość linii (kmTo - kmFrom) |
-| `manager` | VARCHAR(100) | Zarządca (domyślnie `PKP PLK S.A.`) |
+| `other_manager` | VARCHAR(100) | Kod innego zarządcy według Regulaminu sieci |
+| `manager` | VARCHAR(100) | Pole zgodności API: PLK albo wartość `other_manager` |
+| `gauge` | INTEGER | Rozstaw szyn w mm |
+| `source`, `verified_at` | VARCHAR(255), DATE | Źródło i data weryfikacji |
+| `in_annex1` | BOOLEAN | Czy linia figuruje w załączniku 1 |
 | `active` | BOOLEAN | Czy linia aktywna |
+
+#### `railway_corridors` i `railway_corridor_segments`
+
+`railway_corridors` przechowuje kod, typ (`AGC`/`AGTC`), nazwę i flagę `derived`. Segmenty wskazują korytarz i linię kolejową, kolejność przebiegu, punkty końcowe, kilometraż i kierunek. Kilometraże są `DECIMAL(8,3)` i mogą być ujemne.
 
 #### `railway_stations`
 
@@ -47,7 +62,7 @@ Platforma korzysta wyłącznie z otwartych/public domain danych kolejowych:
 
 ### Migracja
 
-Migracja jest zarejestrowana w `AppDataSource` jako `CreateRailwayTables20260517`.
+Migracja rozszerzająca tabele jest zarejestrowana w `AppDataSource` jako `AddRailwayReferenceData1796040000000` (plik z datą `20261130`). Migracja dodaje kolumny i tabele idempotentnie; istniejące `LK-N` zmienia na kanoniczne `N` (również usuwa zera wiodące), zachowując identyfikatory linii oraz aktualizując `railway_stations.line_code`. Pomocnicza tabela migracyjna zapisuje mapowanie potrzebne do bezpiecznego `down`.
 
 ```bash
 # Uruchomienie migracji (przez TypeORM)
@@ -56,16 +71,20 @@ npm run migration:run
 
 ### Seed
 
-`RailwayLinesSeed` zawiera ~57 głównych linii PKP PLK S.A. Seed jest **idempotentny** — pomija seedowanie jeśli tabela zawiera już dane.
+`RailwayReferenceDataSeed` wczytuje oficjalny plik JSON przez ścieżkę zbudowaną z `path.join(__dirname, ...)`. Seed upsertuje linie i korytarze po kodzie, a segmenty każdego uruchomienia odtwarza w transakcji. Linie spoza pliku pozostają w bazie i są oznaczane `active=false`; ich kody są logowane.
 
-Seed uruchamiany jest automatycznie przez `DatabaseSeeder.seed()` przy inicjalizacji serwera.
+Na bazie, która zawierała wszystkie wpisy starego seedera, 9 nieobecnych w źródle rekordów (`65`, `222`, `E-20`, `E-30`, `E-59`, `E-65`, `CE-20`, `CE-30`, `CE-65`) zostaje zachowanych jako nieaktywne. W takim przypadku 730 rekordów źródłowych współistnieje z tymi 9 rekordami; nie są one usuwane, aby nie ryzykować utraty danych powiązanych.
+
+Seed uruchamiany jest przez istniejący `DatabaseSeeder.seed()` (także w ścieżce migracji i seedowania opisanej w PR #711/#713). `backend/tsconfig.json` ma `resolveJsonModule: true` i obejmuje `src/**/*`; build kopiuje JSON do `dist/seeds/` i sprawdza jego obecność w produkcyjnym artefakcie.
 
 ### Aktualizacja danych linii
 
-Aby zaktualizować listę linii kolejowych:
+Przy publikacji nowej wersji Regulaminu sieci:
 
-1. Edytuj tablicę `RAILWAY_LINES_DATA` w pliku `backend/src/seeds/RailwayLinesSeed.ts`
-2. Uruchom seed: `npm run seed:force` (jeśli istnieje taki skrypt) lub ręcznie INSERT/UPDATE w bazie
+1. Zaktualizuj wersjonowany plik JSON na podstawie właściwego załącznika i sprawdź liczbę oraz spójność linii, korytarzy i segmentów.
+2. Nie edytuj ręcznie wyliczonych przypisań bez weryfikacji ich źródła; zachowaj `derived=true` dla korytarzy.
+3. Zmień stałą nazwy pliku seedera i krok kopiowania zasobu w `backend/package.json` oraz test artefaktu w `backend/scripts/check-build-assets.js`.
+4. Zaktualizuj źródło, datę `meta.asOf`, oczekiwane liczby rekordów w seederze i ten dokument; uruchom migracje oraz seed, a następnie testy backendu i build.
 
 ### Importowanie stacji z OpenStreetMap
 
@@ -91,11 +110,13 @@ Base path: `/api/railway`
 Lista linii kolejowych z opcjonalnym filtrowaniem.
 
 **Parametry zapytania:**
-- `q` (opcjonalne) — fragment kodu lub nazwy linii
+- `q` (opcjonalne) — fragment numeru lub nazwy linii; stary zapis `LK-N` jest akceptowany jako alias
+- `active` (opcjonalne) — `true` (domyślnie), `false` albo `all`
+- `corridor` (opcjonalne) — kod korytarza, np. `E 20`
 
 **Przykład:**
 ```bash
-GET /api/railway/lines?q=LK-2
+GET /api/railway/lines?q=1&active=all
 ```
 
 **Odpowiedź:**
@@ -103,7 +124,7 @@ GET /api/railway/lines?q=LK-2
 {
   "success": true,
   "data": [
-    { "id": 1, "code": "LK-221", "name": "Tłuszcz – Ostrów Mazowiecka", "kmFrom": 0, "kmTo": 47, "manager": "PKP PLK S.A." }
+    { "id": 1, "code": "1", "name": "WARSZAWA ZACHODNIA - KATOWICE", "kmFrom": 2.405, "kmTo": 318.686, "manager": "PKP PLK S.A." }
   ]
 }
 ```
@@ -113,6 +134,16 @@ GET /api/railway/lines?q=LK-2
 ### GET `/api/railway/lines/:code`
 
 Szczegóły linii po kodzie.
+
+Odpowiedź zawiera również `corridorSegments` wraz z korytarzami. Stare kody `LK-N` są akceptowane jako alias kanonicznego numeru `N`.
+
+### GET `/api/railway/corridors`, `/api/railway/corridors/:code`
+
+Lista lub szczegóły korytarza AGC/AGTC wraz z uporządkowanymi segmentami i powiązanymi liniami.
+
+### GET `/api/railway/corridors/:code/lines`
+
+Lista linii przypisanych do wskazanego korytarza.
 
 **Przykład:**
 ```bash
@@ -161,9 +192,11 @@ Walidacja czy podany kilometraż mieści się w zakresie linii.
 ```json
 {
   "success": true,
-  "data": { "valid": false, "min": 0, "max": 316 }
+  "data": { "valid": false, "min": 2.405, "max": 318.686, "message": "..." }
 }
 ```
+
+`usePlkRange: true` w body przełącza walidację na `kmFromPlk`/`kmToPlk`. Nieznany kod zwraca `valid=false` i komunikat, a nie umowny zakres.
 
 ---
 
@@ -184,8 +217,10 @@ import { RailwayLineSelect } from '../components/common/RailwayLineSelect';
 ```
 
 - Wyświetla dropdown z dopasowaniami (debounce 300ms, cache)
-- Po wyborze przekazuje **tylko kod** (np. `"LK-221"`)
+- Po wyborze przekazuje **tylko kanoniczny numer** (np. `"1"`); wpisy `LK-N` są nadal akceptowane jako starszy format
 - Fallback: przy wpisaniu nierozpoznanego kodu stosuje `formatLiniaKolejowa()`
+- Pokazuje korytarze oraz oznacza linie nieaktywne; użytkownik może filtrować po korytarzu
+- Błędy pobierania danych są widoczne i można ponowić próbę
 
 ---
 
@@ -229,8 +264,7 @@ import { KilometrazInput } from '../components/common/KilometrazInput';
 />
 ```
 
-Gdy `lineCode` jest podany i km wykracza poza zakres linii, wyświetla ostrzeżenie:
-> ⚠️ Kilometraż 350 poza zakresem linii LK-1 (0–316 km)
+Obsługuje ujemne kilometraże i trzy miejsca dziesiętne. Pokazuje zakres wybranej linii; wartość poza zakresem wyświetla czytelny błąd, a błąd sieciowy ma komunikat i przycisk ponowienia.
 
 ---
 

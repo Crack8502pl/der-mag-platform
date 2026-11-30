@@ -11,44 +11,76 @@ const DEBOUNCE_MS = 300;
 interface LineSearchResult {
   lines: RailwayLineDto[];
   loading: boolean;
+  error: string | null;
+  retry: () => void;
 }
 
-export function useLineSearch(query: string): LineSearchResult {
-  const [lines, setLines] = useState<RailwayLineDto[]>([]);
-  const [loading, setLoading] = useState(false);
-  const cache = useRef<Map<string, RailwayLineDto[]>>(new Map());
+export function useLineSearch(query: string, corridor?: string): LineSearchResult {
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+  const [requestError, setRequestError] = useState<{ key: string; message: string } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const [cache, setCache] = useState<Map<string, RailwayLineDto[]>>(() => new Map());
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const key = query.trim();
+  const cacheKey = `${key}::${corridor ?? ''}`;
+  const lines = cache.get(cacheKey) ?? [];
+  const loading = loadingKey === cacheKey;
+  const error = requestError?.key === cacheKey ? requestError.message : null;
+
   useEffect(() => {
+    let active = true;
     if (timerRef.current) clearTimeout(timerRef.current);
 
-    const key = query.trim();
-
-    if (cache.current.has(key)) {
-      setLines(cache.current.get(key)!);
-      setLoading(false);
-      return;
+    if (cache.has(cacheKey)) {
+      return () => {
+        active = false;
+      };
     }
 
     timerRef.current = setTimeout(async () => {
-      setLoading(true);
+      setLoadingKey(cacheKey);
+      setRequestError((current) => current?.key === cacheKey ? null : current);
       try {
-        const result = await railwayService.searchLines(key || undefined);
-        cache.current.set(key, result);
-        setLines(result);
-      } catch {
-        setLines([]);
+        const result = await railwayService.searchLines(key || undefined, {
+          active: 'all',
+          corridor,
+        });
+        if (!active) return;
+        setCache((current) => new Map(current).set(cacheKey, result));
+      } catch (requestError) {
+        if (!active) return;
+        console.error('useLineSearch: nie udało się załadować linii kolejowych.', {
+          query: key,
+          corridor,
+          error: requestError,
+        });
+        setRequestError({ key: cacheKey, message: 'Nie udało się załadować linii kolejowych.' });
       } finally {
-        setLoading(false);
+        setLoadingKey((current) => current === cacheKey ? null : current);
       }
     }, DEBOUNCE_MS);
 
     return () => {
+      active = false;
       if (timerRef.current) clearTimeout(timerRef.current);
     };
-  }, [query]);
+  }, [query, key, cacheKey, corridor, retryCount, cache]);
 
-  return { lines, loading };
+  return {
+    lines,
+    loading,
+    error,
+    retry: () => {
+      setCache((current) => {
+        const next = new Map(current);
+        next.delete(cacheKey);
+        return next;
+      });
+      setRequestError((current) => current?.key === cacheKey ? null : current);
+      setRetryCount((count) => count + 1);
+    },
+  };
 }
 
 // ─── useStationSearch ─────────────────────────────────────────────────────────
@@ -69,7 +101,6 @@ export function useStationSearch(query: string, lineCode?: string): StationSearc
 
     const q = query.trim();
     if (!q) {
-      setStations([]);
       return;
     }
 
@@ -99,5 +130,5 @@ export function useStationSearch(query: string, lineCode?: string): StationSearc
     };
   }, [query, lineCode]);
 
-  return { stations, loading };
+  return { stations: query.trim() ? stations : [], loading };
 }

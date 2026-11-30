@@ -97,6 +97,8 @@ import { NetworkTopology } from '../entities/NetworkTopology.entity';
 // Railway (PKP PLK)
 import { RailwayLine } from '../entities/RailwayLine.entity';
 import { RailwayStation } from '../entities/RailwayStation.entity';
+import { RailwayCorridor } from '../entities/RailwayCorridor.entity';
+import { RailwayCorridorSegment } from '../entities/RailwayCorridorSegment.entity';
 import { WebhookConfig } from '../entities/WebhookConfig.entity';
 import { EmailAutomationAuditLog } from '../entities/EmailAutomationAuditLog';
 import { FormTemplate } from '../entities/FormTemplate';
@@ -145,6 +147,7 @@ import { WorkflowTransition } from '../modules/workflow/entities/WorkflowTransit
 import { WorkflowInstance } from '../modules/workflow/entities/WorkflowInstance';
 import { WorkflowStepRun } from '../modules/workflow/entities/WorkflowStepRun';
 import { CreateWorkflowInstances1793647200000 } from '../migrations/20261102_create_workflow_instances';
+import { AddRailwayReferenceData1796040000000 } from '../migrations/20261130_add_railway_reference_data';
 
 export const AppDataSource = new DataSource({
   type: 'postgres',
@@ -270,6 +273,8 @@ export const AppDataSource = new DataSource({
     // Railway (PKP PLK)
     RailwayLine,
     RailwayStation,
+    RailwayCorridor,
+    RailwayCorridorSegment,
     WebhookConfig,
     EmailAutomationAuditLog,
     FormTemplate,
@@ -320,6 +325,7 @@ export const AppDataSource = new DataSource({
     CreateAutomation1793640000000,
     CreateWorkflowDefinitions1793643600000,
     CreateWorkflowInstances1793647200000,
+    AddRailwayReferenceData1796040000000,
   ],
 });
 
