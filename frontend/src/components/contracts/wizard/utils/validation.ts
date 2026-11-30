@@ -5,7 +5,7 @@ import type { SubsystemType } from '../../../../config/subsystemWizardConfig';
 import { SUBSYSTEM_WIZARD_CONFIG } from '../../../../config/subsystemWizardConfig';
 import type { SubsystemWizardData } from '../types/wizard.types';
 
-export const OPTIONAL_KILOMETRAZ_HELP = 'Pole opcjonalne - wpisz w formacie XXX,XXX';
+export const OPTIONAL_KILOMETRAZ_HELP = 'Pole opcjonalne - np. 123,456 lub -0,305';
 
 /**
  * Format Linia Kolejowa to normalized format (e.g., "lk-221" → "LK-221")
@@ -35,34 +35,27 @@ export const validateContractNumber = (value: string): boolean => {
   return regex.test(value);
 };
 
-/**
- * Format kilometraż to XXX,XXX format with leading zeros
- */
+/** Normalize kilometraż to decimal kilometres, preserving negative values. */
 export const formatKilometrazDisplay = (value: string): string => {
   if (!value) return '';
-  // Remove all non-digit characters
-  const digitsOnly = value.replace(/\D/g, '');
-  
-  if (!digitsOnly) return '';
-  
-  // Limit to 6 digits
-  const limited = digitsOnly.slice(0, 6);
-  
-  // Pad with leading zeros to make 6 digits
-  const padded = limited.padStart(6, '0');
-  
-  // Insert comma after 3rd digit: XXX,XXX
-  return `${padded.slice(0, 3)},${padded.slice(3)}`;
+  return cleanKilometrazInput(value);
 };
 
 /**
- * Clean and limit kilometraż input
+ * Keep valid kilometraż digits, a leading minus sign and up to three decimals.
  */
 export const cleanKilometrazInput = (value: string): string => {
-  // Remove everything except digits and comma
-  const cleaned = value.replace(/[^\d,]/g, '').replace(/,/g, '');
-  // Limit to 6 digits
-  return cleaned.slice(0, 6);
+  const trimmed = value.trimStart();
+  const negative = trimmed.startsWith('-');
+  const cleaned = trimmed.replace(/[^\d,.+]/g, '');
+  const separatorIndex = cleaned.search(/[,.+]/);
+  const integerPart = (separatorIndex === -1 ? cleaned : cleaned.slice(0, separatorIndex)).slice(0, 5);
+  const fractionPart = separatorIndex === -1
+    ? ''
+    : cleaned.slice(separatorIndex + 1).replace(/[,.+]/g, '').slice(0, 3);
+  const hasSeparator = separatorIndex !== -1;
+
+  return `${negative ? '-' : ''}${integerPart}${hasSeparator ? `,${fractionPart}` : ''}`;
 };
 
 /**

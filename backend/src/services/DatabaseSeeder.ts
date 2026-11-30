@@ -4,7 +4,7 @@ import { AppDataSource } from '../config/database';
 import { Role } from '../entities/Role';
 import { User } from '../entities/User';
 import { TaskType } from '../entities/TaskType';
-import { RailwayLinesSeed } from '../seeds/RailwayLinesSeed';
+import { RailwayReferenceDataSeed } from '../seeds/RailwayReferenceDataSeed';
 import { LprInstallationSeed } from '../seeds/LprInstallationSeed';
 import { FunctionGroup } from '../modules/function-groups/entities/FunctionGroup';
 
@@ -16,7 +16,7 @@ export class DatabaseSeeder {
     await this.seedTaskTypes();
     await this.seedAdmin();
     await this.seedFunctionGroups();
-    await RailwayLinesSeed.seed();
+    await RailwayReferenceDataSeed.seed();
     await LprInstallationSeed.seed();
     
     console.log('✅ Seedowanie zakończone pomyślnie!');
@@ -353,7 +353,7 @@ export class DatabaseSeeder {
       await this.seedTaskTypes();
       await this.seedAdmin();
       await this.seedFunctionGroups();
-      await RailwayLinesSeed.seed();
+      await RailwayReferenceDataSeed.seed();
       await LprInstallationSeed.seed();
       
       console.log('✅ Wymuszone seedowanie zakończone pomyślnie!');

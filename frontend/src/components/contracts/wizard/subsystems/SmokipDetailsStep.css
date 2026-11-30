@@ -94,6 +94,32 @@
   outline: none;
 }
 
+.railway-dropdown-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--text-secondary, #ccc);
+  font-size: 0.8rem;
+}
+
+.railway-dropdown-error {
+  color: var(--error, #dc2626);
+  cursor: default;
+}
+
+.railway-line-corridor {
+  color: var(--text-secondary, #ccc);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.railway-line-inactive {
+  color: var(--warning-color, #f59e0b);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
 .railway-dropdown-loading,
 .railway-dropdown-empty {
   cursor: default;
@@ -148,4 +174,13 @@
 
 :root[data-theme="husky"] .railway-line-name {
   color: #475569;
+}
+
+:root[data-theme="husky"] .railway-dropdown-filter,
+:root[data-theme="husky"] .railway-line-corridor {
+  color: #475569;
+}
+
+:root[data-theme="husky"] .railway-dropdown-error {
+  color: #b91c1c;
 }

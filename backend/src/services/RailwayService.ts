@@ -1,9 +1,9 @@
 // backend/src/services/RailwayService.ts
 
-import { ILike } from 'typeorm';
 import { AppDataSource } from '../config/database';
 import { RailwayLine } from '../entities/RailwayLine.entity';
 import { RailwayStation } from '../entities/RailwayStation.entity';
+import { RailwayCorridor } from '../entities/RailwayCorridor.entity';
 
 export class RailwayService {
   private get lineRepo() {
@@ -14,31 +14,90 @@ export class RailwayService {
     return AppDataSource.getRepository(RailwayStation);
   }
 
+  private get corridorRepo() {
+    return AppDataSource.getRepository(RailwayCorridor);
+  }
+
+  private normalizeLineCode(code: string): string {
+    const normalized = code.trim().toUpperCase();
+    const legacyCode = normalized.match(/^LK[\s-]?(\d+)$/);
+    return legacyCode ? String(Number(legacyCode[1])) : normalized;
+  }
+
   /** Pobierz wszystkie aktywne linie (opcjonalne filtrowanie po fragmencie kodu/nazwy) */
-  async searchLines(query?: string): Promise<RailwayLine[]> {
-    if (!query || query.trim() === '') {
-      return this.lineRepo.find({
-        where: { active: true },
-        order: { code: 'ASC' },
-      });
+  async searchLines(
+    query?: string,
+    active: boolean | undefined = true,
+    corridorCode?: string
+  ): Promise<RailwayLine[]> {
+    const qb = this.lineRepo
+      .createQueryBuilder('line')
+      .leftJoinAndSelect('line.corridorSegments', 'segment')
+      .leftJoinAndSelect('segment.corridor', 'corridor');
+
+    if (active !== undefined) {
+      qb.andWhere('line.active = :active', { active });
     }
 
-    const q = query.trim();
-    return this.lineRepo.find({
-      where: [
-        { active: true, code: ILike(`%${q}%`) },
-        { active: true, name: ILike(`%${q}%`) },
-      ],
-      order: { code: 'ASC' },
-      take: 50,
+    const q = query?.trim();
+    if (q) {
+      const legacyCode = q.match(/^LK[\s-]?(\d+)$/i);
+      if (legacyCode) {
+        const codePrefix = this.normalizeLineCode(q);
+        qb.andWhere(
+          '(line.code ILIKE :legacyCode OR line.code ILIKE :q OR line.name ILIKE :q)',
+          { legacyCode: `${codePrefix}%`, q: `%${q}%` }
+        );
+      } else {
+        qb.andWhere('(line.code ILIKE :q OR line.name ILIKE :q)', { q: `%${q}%` });
+      }
+      qb.take(50);
+    }
+
+    if (corridorCode) {
+      qb.andWhere('corridor.code = :corridorCode', { corridorCode: corridorCode.trim().toUpperCase() });
+    }
+
+    return qb.orderBy('line.code', 'ASC').getMany();
+  }
+
+  /** Pobierz linię po kodzie; obsługuje również zapis legacy LK-N. */
+  async getLineByCode(code: string): Promise<RailwayLine | null> {
+    return this.lineRepo.findOne({
+      where: { code: this.normalizeLineCode(code) },
+      relations: { corridorSegments: { corridor: true } },
     });
   }
 
-  /** Pobierz linię po kodzie (np. "LK-221") */
-  async getLineByCode(code: string): Promise<RailwayLine | null> {
-    return this.lineRepo.findOne({
-      where: { code: code.toUpperCase(), active: true },
-    });
+  async getCorridors(): Promise<RailwayCorridor[]> {
+    return this.corridorRepo
+      .createQueryBuilder('corridor')
+      .leftJoinAndSelect('corridor.segments', 'segment')
+      .leftJoinAndSelect('segment.railwayLine', 'line')
+      .orderBy('corridor.code', 'ASC')
+      .addOrderBy('segment.segmentOrder', 'ASC')
+      .getMany();
+  }
+
+  async getCorridorByCode(code: string): Promise<RailwayCorridor | null> {
+    return this.corridorRepo
+      .createQueryBuilder('corridor')
+      .leftJoinAndSelect('corridor.segments', 'segment')
+      .leftJoinAndSelect('segment.railwayLine', 'line')
+      .where('corridor.code = :code', { code: code.trim().toUpperCase() })
+      .orderBy('segment.segmentOrder', 'ASC')
+      .getOne();
+  }
+
+  async getLinesForCorridor(code: string): Promise<RailwayLine[]> {
+    return this.lineRepo
+      .createQueryBuilder('line')
+      .innerJoin('line.corridorSegments', 'segment')
+      .innerJoin('segment.corridor', 'corridor')
+      .where('corridor.code = :code', { code: code.trim().toUpperCase() })
+      .distinct(true)
+      .orderBy('line.code', 'ASC')
+      .getMany();
   }
 
   /**
@@ -62,7 +121,7 @@ export class RailwayService {
       .take(limit);
 
     if (lineCode) {
-      qb.andWhere('s.line_code = :lineCode', { lineCode: lineCode.toUpperCase() });
+      qb.andWhere('s.line_code = :lineCode', { lineCode: this.normalizeLineCode(lineCode) });
     }
 
     return qb.getMany();
@@ -74,21 +133,44 @@ export class RailwayService {
    */
   async validateKilometraz(
     km: number,
-    lineCode: string
-  ): Promise<{ valid: boolean; min: number; max: number }> {
-    const line = await this.getLineByCode(lineCode);
-    if (!line || line.kmFrom === null || line.kmTo === null) {
-      return { valid: true, min: 0, max: 9999 };
+    lineCode: string,
+    usePlkRange = false
+  ): Promise<{ valid: boolean; min: number | null; max: number | null; message?: string }> {
+    if (!Number.isFinite(km)) {
+      return { valid: false, min: null, max: null, message: 'Podaj poprawny kilometraż liczbowy.' };
     }
-    const min = Number(line.kmFrom);
-    const max = Number(line.kmTo);
-    return { valid: km >= min && km <= max, min, max };
+
+    const line = await this.getLineByCode(lineCode);
+    if (!line) {
+      return { valid: false, min: null, max: null, message: `Nieznana linia kolejowa: ${lineCode}.` };
+    }
+
+    const from = usePlkRange ? line.kmFromPlk : line.kmFrom;
+    const to = usePlkRange ? line.kmToPlk : line.kmTo;
+    if (from === null || to === null) {
+      return {
+        valid: false,
+        min: null,
+        max: null,
+        message: `Brak kompletnego zakresu kilometrażu dla linii ${line.code}.`,
+      };
+    }
+
+    const min = Number(from);
+    const max = Number(to);
+    const valid = km >= min && km <= max;
+    return {
+      valid,
+      min,
+      max,
+      ...(valid ? {} : { message: `Kilometraż ${km} jest poza zakresem linii ${line.code} (${min}–${max} km).` }),
+    };
   }
 
   /** Pobierz stacje dla danej linii posortowane po km */
   async getStationsForLine(lineCode: string): Promise<RailwayStation[]> {
     return this.stationRepo.find({
-      where: { lineCode: lineCode.toUpperCase(), active: true },
+      where: { lineCode: this.normalizeLineCode(lineCode), active: true },
       order: { kmPosition: 'ASC' },
     });
   }

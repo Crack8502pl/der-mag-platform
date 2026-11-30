@@ -1,5 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, OneToMany, CreateDateColumn, UpdateDateColumn, Index } from 'typeorm';
 import { RailwayStation } from './RailwayStation.entity';
+import { RailwayCorridorSegment } from './RailwayCorridorSegment.entity';
 
 @Entity('railway_lines')
 export class RailwayLine {
@@ -8,7 +9,7 @@ export class RailwayLine {
 
   @Column({ type: 'varchar', unique: true, length: 20 })
   @Index()
-  code: string; // np. "LK-1", "E-20", "LK-221"
+  code: string;
 
   @Column({ type: 'varchar', length: 200 })
   name: string; // np. "Warszawa Centralna - Katowice"
@@ -22,6 +23,27 @@ export class RailwayLine {
   @Column({ type: 'decimal', precision: 8, scale: 3, nullable: true, name: 'km_to' })
   kmTo: number | null; // km końcowy
 
+  @Column({ type: 'decimal', precision: 8, scale: 3, nullable: true, name: 'km_from_plk' })
+  kmFromPlk: number | null;
+
+  @Column({ type: 'decimal', precision: 8, scale: 3, nullable: true, name: 'km_to_plk' })
+  kmToPlk: number | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true, name: 'other_manager' })
+  otherManager: string | null;
+
+  @Column({ type: 'int', default: 1435 })
+  gauge: number;
+
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  source: string | null;
+
+  @Column({ type: 'date', nullable: true, name: 'verified_at' })
+  verifiedAt: Date | null;
+
+  @Column({ type: 'boolean', default: false, name: 'in_annex1' })
+  inAnnex1: boolean;
+
   @Column({ type: 'varchar', length: 100, nullable: true })
   manager: string; // zarządca, domyślnie "PKP PLK S.A."
 
@@ -30,6 +52,9 @@ export class RailwayLine {
 
   @OneToMany(() => RailwayStation, station => station.line)
   stations: RailwayStation[];
+
+  @OneToMany(() => RailwayCorridorSegment, segment => segment.railwayLine)
+  corridorSegments: RailwayCorridorSegment[];
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

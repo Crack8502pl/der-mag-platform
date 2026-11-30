@@ -2,6 +2,7 @@
 // Service for PKP PLK railway data endpoints
 
 import { api } from './api';
+import axios from 'axios';
 
 export interface RailwayLineDto {
   id: number;
@@ -10,6 +11,20 @@ export interface RailwayLineDto {
   kmFrom: number | null;
   kmTo: number | null;
   manager: string | null;
+  active?: boolean;
+  corridorSegments?: Array<{
+    id: number;
+    segmentOrder: number;
+    corridor: RailwayCorridorDto;
+  }>;
+}
+
+export interface RailwayCorridorDto {
+  id: number;
+  code: string;
+  type: 'AGC' | 'AGTC';
+  name: string;
+  derived: boolean;
 }
 
 export interface RailwayStationDto {
@@ -25,8 +40,14 @@ export interface RailwayStationDto {
 }
 
 export const railwayService = {
-  async searchLines(q?: string): Promise<RailwayLineDto[]> {
-    const params = q ? { q } : {};
+  async searchLines(
+    q?: string,
+    options: { active?: boolean | 'all'; corridor?: string } = {}
+  ): Promise<RailwayLineDto[]> {
+    const params: Record<string, string | boolean> = {};
+    if (q) params.q = q;
+    if (options.active !== undefined) params.active = String(options.active);
+    if (options.corridor) params.corridor = options.corridor;
     const res = await api.get<{ success: boolean; data: RailwayLineDto[] }>('/railway/lines', { params });
     return res.data.data;
   },
@@ -35,9 +56,15 @@ export const railwayService = {
     try {
       const res = await api.get<{ success: boolean; data: RailwayLineDto }>(`/railway/lines/${encodeURIComponent(code)}`);
       return res.data.data;
-    } catch {
-      return null;
+    } catch (error) {
+      if (axios.isAxiosError(error) && error.response?.status === 404) return null;
+      throw error;
     }
+  },
+
+  async getCorridors(): Promise<RailwayCorridorDto[]> {
+    const res = await api.get<{ success: boolean; data: RailwayCorridorDto[] }>('/railway/corridors');
+    return res.data.data;
   },
 
   async searchStations(q: string, line?: string, limit = 10): Promise<RailwayStationDto[]> {
@@ -54,10 +81,17 @@ export const railwayService = {
     return res.data.data;
   },
 
-  async validateKilometraz(km: number, lineCode: string): Promise<{ valid: boolean; min: number; max: number }> {
-    const res = await api.post<{ success: boolean; data: { valid: boolean; min: number; max: number } }>(
+  async validateKilometraz(
+    km: number,
+    lineCode: string,
+    usePlkRange = false
+  ): Promise<{ valid: boolean; min: number | null; max: number | null; message?: string }> {
+    const res = await api.post<{
+      success: boolean;
+      data: { valid: boolean; min: number | null; max: number | null; message?: string };
+    }>(
       '/railway/validate-km',
-      { km, lineCode }
+      { km, lineCode, usePlkRange }
     );
     return res.data.data;
   },
