@@ -27,7 +27,7 @@ docker compose up --build -d
 Compose uruchamia PostgreSQL 16, Redis 7, jednorazowy kontener migracji i
 seedowania oraz aplikację na `http://localhost:3000` (lub porcie z `APP_PORT`).
 Aplikacja startuje dopiero po udanych migracjach i sprawdzeniu gotowości usług.
-Dane bazy, Redis i przesłane pliki są przechowywane w wolumenach. Migracja
+Dane bazy, Redis, przesłane pliki i cache kafelków są przechowywane w wolumenach. Migracja
 tworzy domyślne konto `admin` z hasłem `Admin123!` i wymusza zmianę hasła przy
 pierwszym logowaniu; zmień je od razu. Synchronizacja Symfonia jest domyślnie
 wyłączona przez `SYMFONIA_SYNC_ENABLED=false`; ustawienia `SYMFONIA_*` można
@@ -39,6 +39,31 @@ również danych trwałych: `docker compose down --volumes`.
 Konfiguracja Nginx/Let's Encrypt, odnawianie certyfikatów, harmonogram
 backupów oraz procedura odtworzenia bazy są opisane w
 [przewodniku wdrożenia Docker Compose](docs/DEPLOYMENT_DOCKER.md).
+
+### Mapy i cache kafelków
+
+Mapa bazowa pobiera standardowe kafelki OpenStreetMap wyłącznie przez backend
+`/api/tiles/{z}/{x}/{y}.png`. Backend zapisuje obraz i metadane w
+`TILE_CACHE_DIR/z/x/y.png[.json]`, rewaliduje wygasłe dane przez ETag lub
+Last-Modified i przy awarii OSM zwraca wcześniej zapisany kafelek (`X-Cache: STALE`).
+Nie wykonuje prefetchu. Atrybucja OSM jest widoczna na mapie.
+
+Ustaw `TILE_USER_AGENT` na nazwę aplikacji wraz z rzeczywistym adresem kontaktowym
+(URL lub e-mail). `TILE_CACHE_MIN_TTL` i `TILE_CACHE_MAX_TTL` są w sekundach
+(domyślnie oba 604800); `TILE_CACHE_MAX_MB=0` wyłącza godzinne usuwanie
+najstarszych kafelków, a `TILE_UPSTREAM_CONCURRENCY` (domyślnie 4) ogranicza
+równoległe pobieranie. Cache uwzględnia `Cache-Control`/`Expires` w granicach
+TTL; `no-cache` wymusza rewalidację, a odpowiedzi zabraniające współdzielonego
+cache są odrzucane. Błędy upstream są buforowane w pamięci przez 60 sekund.
+Endpointy statystyk i czyszczenia cache wymagają administratora.
+
+Compose ustawia katalog na `/app/backend/tile-cache` i montuje nazwany wolumen
+`tile_cache`; poza Compose ustaw `TILE_CACHE_DIR` na zapisywalny, trwały katalog.
+Usunięcie wolumenu usuwa cache. Nakładka OpenRailwayMap jest niezależna i nadal
+łączy się bezpośrednio ze swoim dostawcą. Ciemny motyw filtruje tylko kafelki
+bazowe; zmienne `--map-tiles-filter-dark` i `--map-tiles-bg-dark` w
+`frontend/src/components/map/mapTheme.css` pozwalają dostroić wygląd. Szczegóły:
+[integracja kolejowa](docs/RAILWAY_INTEGRATION.md).
 
 ### Uruchomienie bez Dockera
 

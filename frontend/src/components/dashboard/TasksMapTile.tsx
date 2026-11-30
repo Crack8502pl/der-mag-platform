@@ -14,6 +14,7 @@ import { MODULE_ICONS } from '../../config/moduleIcons';
 import { getTileProvider } from '../../config/mapConfig';
 import { type MapMarker, getMarkerIcon } from '../map/mapIcons';
 import './TasksMapTile.css';
+import '../map/mapTheme.css';
 
 // Fix dla ikon Leaflet (znany problem z bundlerami webpack/vite)
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -160,6 +161,7 @@ export const TasksMapTile: React.FC = () => {
               scrollWheelZoom={expanded}
             >
               <TileLayer
+                className="map-tiles"
                 attribution={tileProvider.attribution}
                 url={tileProvider.url}
                 maxZoom={tileProvider.maxZoom}

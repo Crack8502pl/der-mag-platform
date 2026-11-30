@@ -1,0 +1,22 @@
+:root {
+  --map-tiles-filter-light: none;
+  --map-tiles-filter-dark: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9) saturate(0.7);
+  --map-tiles-bg-dark: #252525;
+}
+
+.map-tiles {
+  filter: var(--map-tiles-filter-light);
+  transition: filter .2s;
+}
+
+:root[data-theme="grover"] .map-tiles {
+  filter: var(--map-tiles-filter-dark);
+}
+
+.leaflet-container {
+  background: #ddd;
+}
+
+:root[data-theme="grover"] .leaflet-container {
+  background: var(--map-tiles-bg-dark);
+}
