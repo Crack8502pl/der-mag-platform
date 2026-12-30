@@ -212,4 +212,76 @@ describePostgres('Migracja R-01: Tworzenie tabel realizacji', () => {
       // OK - błąd
     }
   });
+
+  it('powinien ustawić uprawnienia dla funkcji po migracji', async () => {
+    await createSchema();
+    
+    // Sprawdź czy funkcje mają odpowiednie uprawnienia po migracji
+    const qa = await source.query(`SELECT permissions FROM function_groups WHERE key = 'REALIZATION_QA'`);
+    expect(qa[0].permissions).toHaveProperty('realization');
+    expect(qa[0].permissions.realization).toHaveProperty('read', true);
+    expect(qa[0].permissions.realization).toHaveProperty('verifyTime', true);
+    
+    const siteManagers = await source.query(`SELECT permissions FROM function_groups WHERE key = 'SITE_MANAGERS'`);
+    expect(siteManagers[0].permissions).toHaveProperty('realization');
+    expect(siteManagers[0].permissions.realization).toHaveProperty('read', true);
+    expect(siteManagers[0].permissions.realization).toHaveProperty('verifyTime', true);
+    
+    const technicalReview = await source.query(`SELECT permissions FROM function_groups WHERE key = 'TECHNICAL_REVIEW'`);
+    expect(technicalReview[0].permissions).toHaveProperty('realization');
+    expect(technicalReview[0].permissions.realization).toHaveProperty('read', true);
+    expect(technicalReview[0].permissions.realization).toHaveProperty('verifyTime', true);
+  });
+
+  it('powinien ustawić uprawnienia dla funkcji TECHNICAL_REVIEW wstawionej PRZED migracją', async () => {
+    const runner = source.createQueryRunner();
+    await runner.connect();
+    await runner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    await runner.query(`CREATE SCHEMA "${schema}"`);
+    
+    // Minimalne tabele domenowe
+    for (const entity of [User, Role, Contract, Task]) {
+      const metadata = source.getMetadata(entity);
+      await runner.createTable(new Table({
+        name: metadata.tableName,
+        columns: metadata.columns.map(column => new TableColumn({
+          name: column.databaseName, type: source.driver.normalizeType(column),
+          length: column.length || undefined, precision: column.precision, scale: column.scale,
+          isPrimary: column.isPrimary, isGenerated: column.isGenerated,
+          generationStrategy: column.isGenerated ? 'increment' : undefined,
+          isNullable: !column.isPrimary, isArray: column.isArray,
+        })),
+      }));
+    }
+    
+    // Wykonaj migrację funkcji
+    await new CreateFunctionGroups1793553600000().up(runner);
+    
+    // Wstaw funkcję TECHNICAL_REVIEW bez uprawnień realization (przed migracją)
+    await runner.query(`
+      INSERT INTO function_groups (key, name) VALUES ('TECHNICAL_REVIEW', 'Dział techniczny') ON CONFLICT (key) DO NOTHING
+    `);
+    
+    // Wykonaj migrację zlecenia
+    await new CreateRealizationOrders1798632000000().up(runner);
+    
+    // Sprawdź czy funkcja TECHNICAL_REVIEW ma odpowiednie uprawnienia po migracji
+    const technicalReview = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'TECHNICAL_REVIEW'`);
+    expect(technicalReview[0].permissions).toHaveProperty('realization');
+    expect(technicalReview[0].permissions.realization).toHaveProperty('read', true);
+    expect(technicalReview[0].permissions.realization).toHaveProperty('verifyTime', true);
+    
+    // Sprawdź czy REALIZATION_QA i SITE_MANAGERS mają również uprawnienia
+    const qa = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'REALIZATION_QA'`);
+    expect(qa[0].permissions).toHaveProperty('realization');
+    expect(qa[0].permissions.realization).toHaveProperty('read', true);
+    expect(qa[0].permissions.realization).toHaveProperty('verifyTime', true);
+    
+    const siteManagers = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'SITE_MANAGERS'`);
+    expect(siteManagers[0].permissions).toHaveProperty('realization');
+    expect(siteManagers[0].permissions.realization).toHaveProperty('read', true);
+    expect(siteManagers[0].permissions.realization).toHaveProperty('verifyTime', true);
+    
+    await runner.release();
+  });
 });

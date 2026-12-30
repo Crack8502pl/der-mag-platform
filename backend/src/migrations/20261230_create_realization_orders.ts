@@ -103,6 +103,16 @@ export class CreateRealizationOrders1798632000000 implements MigrationInterface 
        ('TECHNICAL_REVIEW', 'Dział techniczny', NULL, '{"realization":{"read":true,"verifyTime":true}}')
       ON CONFLICT (key) DO NOTHING;
     `);
+
+    await queryRunner.query(`
+      UPDATE function_groups
+      SET permissions = jsonb_set(
+        COALESCE(permissions, '{}'::jsonb),
+        '{realization}',
+        COALESCE(permissions->'realization', '{}'::jsonb) || '{"read":true,"verifyTime":true}'::jsonb,
+        true)
+      WHERE key IN ('REALIZATION_QA','SITE_MANAGERS','TECHNICAL_REVIEW')
+    `);
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
@@ -116,6 +126,11 @@ export class CreateRealizationOrders1798632000000 implements MigrationInterface 
 
     await queryRunner.query(`
       UPDATE roles SET permissions = permissions - 'realization' || '{"realization":{"read":true}}'::jsonb WHERE name IN ('management_board','manager','coordinator','worker','viewer');
+    `);
+
+    await queryRunner.query(`
+      UPDATE function_groups SET permissions = permissions - 'realization'
+      WHERE key = 'TECHNICAL_REVIEW'
     `);
   }
 }
