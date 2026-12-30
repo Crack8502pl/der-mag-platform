@@ -32,3 +32,6 @@ export type { RealizationErrorCode } from './errors';
 
 // ─── Audit ────────────────────────────────────────────────────────────────────
 export { recordRealizationAudit } from './audit';
+
+// ─── Routes ───────────────────────────────────────────────────────────────────
+export { default as realizationRoutes } from './routes/realization.routes';
