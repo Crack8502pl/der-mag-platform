@@ -22,3 +22,5 @@
 
 \- Ścieżki ze spacjami bierz w cudzysłów.
 
+
+- Zamiast czytac cale pliki, uzywaj: graphify def NAZWA, graphify callers NAZWA, graphify outline PLIK. Po zmianach: graphify update . (katalogu graphify-out nie commituj).
