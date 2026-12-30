@@ -147,6 +147,7 @@ import { WorkflowTransition } from '../modules/workflow/entities/WorkflowTransit
 import { WorkflowInstance } from '../modules/workflow/entities/WorkflowInstance';
 import { WorkflowStepRun } from '../modules/workflow/entities/WorkflowStepRun';
 import { CreateWorkflowInstances1793647200000 } from '../migrations/20261102_create_workflow_instances';
+import { CreateRealizationOrders1798632000000 } from '../migrations/20261230_create_realization_orders';
 import { AddRailwayReferenceData1796040000000 } from '../migrations/20261130_add_railway_reference_data';
 
 export const AppDataSource = new DataSource({
@@ -325,6 +326,7 @@ export const AppDataSource = new DataSource({
     CreateAutomation1793640000000,
     CreateWorkflowDefinitions1793643600000,
     CreateWorkflowInstances1793647200000,
+    CreateRealizationOrders1798632000000,
     AddRailwayReferenceData1796040000000,
   ],
 });
