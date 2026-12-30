@@ -59,6 +59,23 @@ describe('computeReadiness', () => {
     expect(result.warnings).toContain('Bez logistyki – gotowość potwierdził kierownik: Montaż ręczny');
   });
 
+  it('zwraca ostrzeżenia pomocnicze także dla zadania bez logistyki i bez potwierdzenia', () => {
+    const result = run({
+      subsystemTaskStatus: null,
+      release: null,
+      auxiliaryTasks: [
+        { taskNumber: 'S-1', taskType: 'KOMPLETACJA_SZAF', status: 'CREATED' },
+        { taskNumber: 'W-2', taskType: 'KOMPLETACJA_WYSYLKI', status: 'CREATED' }
+      ]
+    });
+    expect(result.ready).toBe(false);
+    expect(result.stage).toBe('BLOCKED');
+    expect(result.warnings).toEqual([
+      'Kompletacja szafy S-1 niezakończona',
+      'Wysyłka W-2 niezakończona'
+    ]);
+  });
+
   it('wymaga prefabrykacji: CREATED daje etap kompletacji', () => {
     const result = run({ requiresPrefabrication: true, subsystemTaskStatus: 'CREATED' });
     expect(result.stage).toBe('COMPLETION');

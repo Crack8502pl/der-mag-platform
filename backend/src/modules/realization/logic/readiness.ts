@@ -103,7 +103,7 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
       stage: 'BLOCKED',
       noLogistics: true,
       missing: ['Zadanie bez logistyki – wymaga potwierdzenia gotowości przez kierownika'],
-      warnings: []
+      warnings: auxiliaryWarnings(auxiliaryTasks)
     };
   }
 

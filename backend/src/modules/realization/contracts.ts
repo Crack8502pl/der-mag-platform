@@ -56,6 +56,9 @@ export const REALIZATION_EVENT_TYPES = [
 
 export type RealizationEventType = typeof REALIZATION_EVENT_TYPES[number];
 
+/** Najwyższa wartość identyfikatora w kolumnie PostgreSQL typu int4. */
+export const MAX_DB_INTEGER = 2147483647;
+
 export const REALIZATION_EVENT_LABELS: Record<RealizationEventType, string> = {
   REALIZATION_ORDER_CREATED: 'Utworzono zlecenie',
   REALIZATION_ORDER_UPDATED: 'Zmieniono zlecenie',

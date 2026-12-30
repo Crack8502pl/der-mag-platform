@@ -4,10 +4,7 @@ import {
   Entity,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-
-export type OrderTaskStatus = 'PLANNED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
-
-export type ReleaseKind = 'MANUAL' | 'AUTOMATIC';
+import type { OrderTaskStatus, ReleaseKind } from '../contracts';
 
 @Entity('realization_order_tasks')
 export class RealizationOrderTask {

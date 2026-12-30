@@ -4,6 +4,7 @@ import { Contract } from '../../../entities/Contract';
 import { domainEventBus, type DomainEventBus } from '../../events/DomainEventBus';
 import { recordRealizationAudit } from '../audit';
 import {
+  MAX_DB_INTEGER,
   MIN_REASON_LENGTH,
   ORDER_STATUS_LABELS,
   type OrderStatus,
@@ -47,12 +48,12 @@ interface OrderTaskRow {
 const MAX_DESCRIPTION_LENGTH = 4000;
 const MIN_TITLE_LENGTH = 3;
 const MAX_TITLE_LENGTH = 200;
-const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}/;
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})/;
 const CANCELLED_BY_ORDER_REASON = 'Anulowano zlecenie';
 
 function parsePositiveInteger(value: unknown, message: string): number {
   const parsed = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value.trim()) : value;
-  if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed <= 0) {
+  if (typeof parsed !== 'number' || !Number.isSafeInteger(parsed) || parsed <= 0 || parsed > MAX_DB_INTEGER) {
     throw new RealizationError('VALIDATION_FAILED', message);
   }
   return parsed;
@@ -87,7 +88,14 @@ function parseOptionalDate(value: unknown, label: string): Date | null {
   if (value === undefined || value === null || value === '') {
     return null;
   }
-  if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value) || Number.isNaN(Date.parse(value))) {
+  const match = typeof value === 'string' ? ISO_DATE_PATTERN.exec(value) : null;
+  if (typeof value !== 'string' || !match || Number.isNaN(Date.parse(value))) {
+    throw new RealizationError('VALIDATION_FAILED', `${label} ma niepoprawny format daty.`);
+  }
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const calendarDate = new Date(0);
+  calendarDate.setUTCFullYear(year, month - 1, day);
+  if (calendarDate.getUTCFullYear() !== year || calendarDate.getUTCMonth() !== month - 1 || calendarDate.getUTCDate() !== day) {
     throw new RealizationError('VALIDATION_FAILED', `${label} ma niepoprawny format daty.`);
   }
   return new Date(value);

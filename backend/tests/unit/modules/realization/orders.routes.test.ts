@@ -131,4 +131,84 @@ describe('trasy zleceń realizacji', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, data: [] });
   });
+
+  it('GET /orders/:id z uprawnieniem read zwraca 200', async () => {
+    allow({ realization: { read: true } });
+    service.getById.mockResolvedValue({ id: 5 });
+
+    const res = await request(app).get('/api/realization/orders/5');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { id: 5 } });
+    expect(service.getById).toHaveBeenCalledWith(5);
+  });
+
+  it('GET /orders/:id bez uprawnienia realization.read zwraca 403', async () => {
+    allow({ realization: { plan: true } });
+
+    const res = await request(app).get('/api/realization/orders/5');
+
+    expect(res.status).toBe(403);
+    expect(service.getById).not.toHaveBeenCalled();
+  });
+
+  it('PUT /orders/:id z samym read zwraca 403', async () => {
+    allow({ realization: { read: true } });
+
+    const res = await request(app).put('/api/realization/orders/5').send({ title: 'Nowy tytuł' });
+
+    expect(res.status).toBe(403);
+    expect(service.update).not.toHaveBeenCalled();
+  });
+
+  it('PUT /orders/:id z uprawnieniem plan zwraca 200', async () => {
+    allow({ realization: { plan: true } });
+    service.update.mockResolvedValue({ id: 5, title: 'Nowy tytuł' });
+
+    const res = await request(app).put('/api/realization/orders/5').send({ title: 'Nowy tytuł' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { id: 5, title: 'Nowy tytuł' } });
+    expect(service.update).toHaveBeenCalledWith(5, { title: 'Nowy tytuł' }, { id: 1, permissions: { realization: { plan: true } } });
+  });
+
+  it('POST /orders/:id/cancel z samym read zwraca 403', async () => {
+    allow({ realization: { read: true } });
+
+    const res = await request(app).post('/api/realization/orders/5/cancel').send({ reason: 'Powód anulowania' });
+
+    expect(res.status).toBe(403);
+    expect(service.cancel).not.toHaveBeenCalled();
+  });
+
+  it('POST /orders/:id/cancel z uprawnieniem plan zwraca 200', async () => {
+    allow({ realization: { plan: true } });
+    service.cancel.mockResolvedValue({ id: 5, status: 'CANCELLED' });
+
+    const res = await request(app).post('/api/realization/orders/5/cancel').send({ reason: 'Powód anulowania' });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: { id: 5, status: 'CANCELLED' } });
+    expect(service.cancel).toHaveBeenCalledWith(5, 'Powód anulowania', { id: 1, permissions: { realization: { plan: true } } });
+  });
+
+  it('identyfikator w adresie większy niż zakres int4 daje 400, nie 500', async () => {
+    allow({ realization: { read: true } });
+
+    const res = await request(app).get('/api/realization/orders/9999999999');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ success: false, code: 'VALIDATION_FAILED' });
+    expect(service.getById).not.toHaveBeenCalled();
+  });
+
+  it('contractId w zapytaniu większy niż zakres int4 daje 400, nie 500', async () => {
+    allow({ realization: { read: true } });
+
+    const res = await request(app).get('/api/realization/orders?contractId=2147483648');
+
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({ success: false, code: 'VALIDATION_FAILED' });
+    expect(service.list).not.toHaveBeenCalled();
+  });
 });
