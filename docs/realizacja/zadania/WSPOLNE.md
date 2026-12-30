@@ -144,3 +144,6 @@ Komendy z zadań uruchamiaj z głównego folderu:
 - Blad w fileUpload.test.ts na Windows jest znany, nie poprawiaj.
 - Wszystkie testy: npm --prefix backend test -- --testPathIgnorePatterns node_modules regression
 - W testach mocki rzutuj jako jest.Mock.
+
+- Testowa baza: postgresql://postgres:test@localhost:55432/grover_test (kontener grover-test-db).
+- Nie zgaduj hasel i nie probuj innych baz. Jesli polaczenie nie dziala, zatrzymaj sie i zapytaj.
