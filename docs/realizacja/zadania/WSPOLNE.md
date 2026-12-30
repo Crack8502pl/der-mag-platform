@@ -136,3 +136,7 @@ const allow = (permissions: object) => (EffectivePermissionsService.forRequest a
 - Do czytania i szukania używaj narzędzi read, glob i grep zamiast terminala.
 - Zamiast && podawaj polecenia osobno.
 - Ścieżki ze spacjami bierz w cudzysłów.
+## Komendy z zadań uruchamiaj z głównego folderu:
+Komendy z zadań uruchamiaj z głównego folderu:
+"npm run typecheck" to "npm --prefix backend run typecheck",
+"npx jest <ścieżka>" to "npm --prefix backend test -- <ścieżka> --runInBand".
