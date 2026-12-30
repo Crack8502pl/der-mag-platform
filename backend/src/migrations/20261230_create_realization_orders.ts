@@ -98,9 +98,9 @@ export class CreateRealizationOrders1798632000000 implements MigrationInterface 
 
     await queryRunner.query(`
       INSERT INTO function_groups (key, name, description, permissions) VALUES
-       ('REALIZATION_QA', 'Kontrola jakości realizacji (QA)', 'Akceptuje odbiór realizacji jako QA.', '{"realization":{"read":true}}'),
-       ('SITE_MANAGERS', 'Kierownicy robót', 'Akceptują odbiór realizacji jako kierownik robót.', '{"realization":{"read":true}}'),
-       ('TECHNICAL_REVIEW', 'Dział techniczny', NULL, '{}')
+       ('REALIZATION_QA', 'Kontrola jakości realizacji (QA)', 'Akceptuje odbiór realizacji jako QA.', '{"realization":{"read":true,"verifyTime":true}}'),
+       ('SITE_MANAGERS', 'Kierownicy robót', 'Akceptują odbiór realizacji jako kierownik robót.', '{"realization":{"read":true,"verifyTime":true}}'),
+       ('TECHNICAL_REVIEW', 'Dział techniczny', NULL, '{"realization":{"read":true,"verifyTime":true}}')
       ON CONFLICT (key) DO NOTHING;
     `);
   }
