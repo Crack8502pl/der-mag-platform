@@ -140,3 +140,7 @@ const allow = (permissions: object) => (EffectivePermissionsService.forRequest a
 Komendy z zadań uruchamiaj z głównego folderu:
 "npm run typecheck" to "npm --prefix backend run typecheck",
 "npx jest <ścieżka>" to "npm --prefix backend test -- <ścieżka> --runInBand".
+- Nie uruchamiaj testow z tests/regression (wymagaja serwera).
+- Blad w fileUpload.test.ts na Windows jest znany, nie poprawiaj.
+- Wszystkie testy: npm --prefix backend test -- --testPathIgnorePatterns node_modules regression
+- W testach mocki rzutuj jako jest.Mock.
