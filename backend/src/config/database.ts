@@ -112,6 +112,10 @@ import { FormFieldValue } from '../entities/FormFieldValue';
 import { FormApproval } from '../entities/FormApproval';
 import { DeviceInstallationWorkflow } from '../entities/DeviceInstallationWorkflow';
 import { FormHeaderFooter } from '../entities/FormHeaderFooter';
+// Realization entities
+import { RealizationOrder } from '../modules/realization/entities/RealizationOrder';
+import { RealizationOrderTask } from '../modules/realization/entities/RealizationOrderTask';
+import { RealizationTypeSetting } from '../modules/realization/entities/RealizationTypeSetting';
 // Migrations
 import { InitialSchema1600000000000 } from '../migrations/1600000000000-InitialSchema';
 import { AddBrigadeIdToTasks1714000000000 } from '../migrations/1714000000000-AddBrigadeIdToTasks';
@@ -300,6 +304,9 @@ export const AppDataSource = new DataSource({
     WorkflowTransition,
     WorkflowInstance,
     WorkflowStepRun,
+    RealizationOrder,
+    RealizationOrderTask,
+    RealizationTypeSetting,
   ],
   subscribers: [],
   migrations: [
