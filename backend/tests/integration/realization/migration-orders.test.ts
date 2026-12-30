@@ -13,45 +13,15 @@ const describePostgres = databaseUrl ? describe : describe.skip;
 describePostgres('Migracja R-01: Tworzenie tabel realizacji', () => {
   let source: DataSource;
   const schema = `realization_migration_test_${process.pid}`;
-  
+  const migration = new CreateRealizationOrders1798632000000();
+
   beforeAll(async () => {
-    expect(AppDataSource.options.migrations).toContain(CreateRealizationOrders1798632000000);
     source = new DataSource({
       type: 'postgres', url: databaseUrl, schema, entities: AppDataSource.options.entities,
       synchronize: false, extra: { options: `-c search_path=${schema}`, max: 10 },
     });
     await source.initialize();
   }, 30000);
-
-  async function createSchema() {
-    const runner = source.createQueryRunner();
-    await runner.connect();
-    await runner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await runner.query(`CREATE SCHEMA "${schema}"`);
-    
-    // Minimalne tabele domenowe
-    for (const entity of [User, Role, Contract, Task]) {
-      const metadata = source.getMetadata(entity);
-      await runner.createTable(new Table({
-        name: metadata.tableName,
-        columns: metadata.columns.map(column => new TableColumn({
-          name: column.databaseName, type: source.driver.normalizeType(column),
-          length: column.length || undefined, precision: column.precision, scale: column.scale,
-          isPrimary: column.isPrimary, isGenerated: column.isGenerated,
-          generationStrategy: column.isGenerated ? 'increment' : undefined,
-          isNullable: !column.isPrimary, isArray: column.isArray,
-        })),
-      }));
-    }
-    
-    // Wykonaj migrację funkcji
-    await new CreateFunctionGroups1793553600000().up(runner);
-    
-    // Wykonaj naszą migrację
-    await new CreateRealizationOrders1798632000000().up(runner);
-    
-    await runner.release();
-  }
 
   afterAll(async () => {
     if (source?.isInitialized) {
@@ -60,228 +30,188 @@ describePostgres('Migracja R-01: Tworzenie tabel realizacji', () => {
     }
   });
 
-  it('powinien dodać migrację do listy migracji', async () => {
+  async function run(operation: 'up' | 'down') {
+    const runner = source.createQueryRunner();
+    try {
+      await migration[operation](runner);
+    } finally {
+      await runner.release();
+    }
+  }
+
+  /** Schemat sprzed migracji: minimalne tabele domenowe i funkcje. */
+  async function prepareSchema() {
+    const runner = source.createQueryRunner();
+    try {
+      await runner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await runner.query(`CREATE SCHEMA "${schema}"`);
+      for (const entity of [User, Role, Contract, Task]) {
+        const metadata = source.getMetadata(entity);
+        await runner.createTable(new Table({
+          name: metadata.tableName,
+          columns: metadata.columns.map(column => new TableColumn({
+            name: column.databaseName, type: source.driver.normalizeType(column),
+            length: column.length || undefined, precision: column.precision, scale: column.scale,
+            isPrimary: column.isPrimary, isGenerated: column.isGenerated,
+            generationStrategy: column.isGenerated ? 'increment' : undefined,
+            isNullable: !column.isPrimary, isArray: column.isArray,
+          })),
+        }));
+      }
+      await new CreateFunctionGroups1793553600000().up(runner);
+    } finally {
+      await runner.release();
+    }
+  }
+
+  async function insertRole(name: string, permissions: object) {
+    await source.query(`INSERT INTO roles (name, permissions) VALUES ($1, $2)`, [name, JSON.stringify(permissions)]);
+  }
+
+  async function insertGroup(key: string, permissions: object) {
+    await source.query(
+      `INSERT INTO function_groups (key, name, description, permissions) VALUES ($1, 'Nazwa własna', 'Opis własny', $2)`,
+      [key, JSON.stringify(permissions)]
+    );
+  }
+
+  async function rolePermissions(): Promise<Record<string, unknown>> {
+    const rows = await source.query(`SELECT name, permissions FROM roles`);
+    return Object.fromEntries(rows.map((row: any) => [row.name, row.permissions]));
+  }
+
+  async function groups(): Promise<Record<string, any>> {
+    const rows = await source.query(`SELECT key, name, description, permissions FROM function_groups`);
+    return Object.fromEntries(rows.map(({ key, ...rest }: any) => [key, rest]));
+  }
+
+  async function seedExistingData() {
+    await insertRole('management_board', {});
+    await insertRole('manager', { realization: {}, contracts: { read: true } });
+    await insertRole('coordinator', { realization: { plan: true } });
+    await insertRole('worker', { realization: { read: false, own: true } });
+    await insertRole('viewer', { all: true });
+    await insertRole('custom', { realization: { plan: true } });
+    await insertGroup('TECHNICAL_REVIEW', { realization: { read: true, report: true }, contracts: { read: true } });
+  }
+
+  it('jest na liście migracji', () => {
     expect(AppDataSource.options.migrations).toContain(CreateRealizationOrders1798632000000);
   });
 
-  it('powinien utworzyć tabele i dane', async () => {
-    await createSchema();
-    
-    // Sprawdź liczbę wpisów w typach
-    const typeSettings = await source.query(
-      `SELECT COUNT(*) as count FROM realization_type_settings`
-    );
-    expect(parseInt(typeSettings[0].count)).toBe(13);
-    
-    // Sprawdź dane specyficzne
-    const otk = await source.query(
-      `SELECT linear_object, gps_tolerance_m, excluded FROM realization_type_settings WHERE system_type = 'OTK'`
-    );
-    expect(otk[0].linear_object).toBe(true);
-    expect(otk[0].gps_tolerance_m).toBeNull();
-    expect(otk[0].excluded).toBe(false);
-    
-    const serwis = await source.query(
-      `SELECT excluded FROM realization_type_settings WHERE system_type = 'SERWIS'`
-    );
-    expect(serwis[0].excluded).toBe(true);
-    
-    // Sprawdź błędne dane
-    try {
-      await source.query(
-        `INSERT INTO realization_type_settings (system_type, requires_prefabrication, linear_object, gps_tolerance_m) VALUES ('TEST', FALSE, FALSE, NULL)`
-      );
-      fail('Powinno zakończyć się błędem');
-    } catch (error) {
-      // OK - błąd walidacji
+  it('tworzy tabele i dane domyślne oraz pilnuje tolerancji GPS', async () => {
+    await prepareSchema();
+    await run('up');
+
+    const settings = await source.query(`SELECT * FROM realization_type_settings`);
+    expect(settings).toHaveLength(13);
+    const byType = Object.fromEntries(settings.map((row: any) => [row.system_type, row]));
+    for (const type of ['OTK', 'LAN']) {
+      expect(byType[type]).toMatchObject({ linear_object: true, gps_tolerance_m: null });
     }
+    expect(byType.SERWIS.excluded).toBe(true);
+
+    await expect(source.query(
+      `INSERT INTO realization_type_settings (system_type, requires_prefabrication, linear_object, gps_tolerance_m) VALUES ('TEST', FALSE, FALSE, NULL)`
+    )).rejects.toThrow(/chk_realization_type_settings_tolerance/);
   });
 
-  it('powinien obsługiwać unikalność tasków w zleceniu', async () => {
-    await createSchema();
-    
-    // Dodaj przykładowe dane
-    await source.query(`INSERT INTO users (id, username) VALUES (1, 'test')`);
-    await source.query(`INSERT INTO roles (id, name) VALUES (1, 'worker')`);
+  it('pozwala mieć zadanie tylko w jednym zleceniu do czasu usunięcia', async () => {
+    await prepareSchema();
+    await run('up');
     await source.query(`INSERT INTO contracts (id) VALUES (1)`);
     await source.query(`INSERT INTO tasks (id) VALUES (1)`);
-    
-    // Wstaw pierwsze zadanie
-    await source.query(`
-      INSERT INTO realization_orders (order_number, contract_id, title) 
-      VALUES ('ORD-001', 1, 'Test')
-    `);
-    
-    const orderId = await source.query(`SELECT id FROM realization_orders WHERE order_number = 'ORD-001'`);
-    
-    // Wstaw pierwsze zadanie
-    await source.query(`
-      INSERT INTO realization_order_tasks (order_id, task_id) 
-      VALUES (${orderId[0].id}, 1)
-    `);
-    
-    // Spróbuj wstawić drugie zadanie z tym samym task_id - powinno się zakończyć błędem
-    try {
-      await source.query(`
-        INSERT INTO realization_order_tasks (order_id, task_id) 
-        VALUES (${orderId[0].id}, 1)
-      `);
-      fail('Powinno zakończyć się błędem');
-    } catch (error) {
-      // OK - błąd unikalności
-    }
-    
-    // Zmieniamy pierwsze zadanie na REMOVED i wstawiamy drugie
-    await source.query(`
-      UPDATE realization_order_tasks SET status = 'REMOVED', removed_at = now() WHERE order_id = ${orderId[0].id} AND task_id = 1
-    `);
-    
-    // Teraz wstawienie drugiego zadania powinno przejść
-    await source.query(`
-      INSERT INTO realization_order_tasks (order_id, task_id) 
-      VALUES (${orderId[0].id}, 1)
-    `);
+    await source.query(`INSERT INTO realization_orders (id, order_number, contract_id, title) VALUES (1, 'ORD-001', 1, 'Test')`);
+    const insertTask = () => source.query(`INSERT INTO realization_order_tasks (order_id, task_id) VALUES (1, 1)`);
+
+    await insertTask();
+    await expect(insertTask()).rejects.toThrow(/uq_realization_order_tasks_task/);
+
+    await source.query(`UPDATE realization_order_tasks SET status = 'REMOVED', removed_at = now()`);
+    await insertTask();
   });
 
-  it('powinien ustawiać uprawnienia dla ról', async () => {
-    await createSchema();
-    
-    // Dodaj testowe role
-    await source.query(`INSERT INTO roles (id, name, permissions) VALUES 
-      (1, 'worker', '{"realization":{"read":true}}'),
-      (2, 'manager', '{}'),
-      (3, 'all_user', '{"all":true}')
-    `);
-    
-    // Wykonaj migrację ponownie (dla sprawdzenia braku błędów)
-    const runner = source.createQueryRunner();
-    await runner.connect();
-    await new CreateRealizationOrders1798632000000().up(runner);
-    await runner.release();
-    
-    // Sprawdź uprawnienia
-    const workerRole = await source.query(`SELECT permissions FROM roles WHERE name = 'worker'`);
-    expect(workerRole[0].permissions).toHaveProperty('realization');
-    expect(workerRole[0].permissions.realization).toHaveProperty('read', true);
-    expect(workerRole[0].permissions.realization).toHaveProperty('execute', true);
-    
-    const managerRole = await source.query(`SELECT permissions FROM roles WHERE name = 'manager'`);
-    expect(managerRole[0].permissions).toHaveProperty('realization');
-    expect(managerRole[0].permissions.realization).toHaveProperty('read', true);
-    expect(managerRole[0].permissions.realization).toHaveProperty('plan', true);
-    expect(managerRole[0].permissions.realization).toHaveProperty('verifyTime', true);
-    expect(managerRole[0].permissions.realization).toHaveProperty('settings', true);
-    expect(managerRole[0].permissions.realization).toHaveProperty('report', true);
-    
-    // Uprawnienia dla użytkownika z "all" nie powinny się zmienić
-    const allUserRole = await source.query(`SELECT permissions FROM roles WHERE name = 'all_user'`);
-    expect(allUserRole[0].permissions).toHaveProperty('all', true);
+  it('dodaje uprawnienia ról i funkcji bez naruszania pozostałych wpisów', async () => {
+    await prepareSchema();
+    await seedExistingData();
+    await run('up');
+
+    expect(await rolePermissions()).toEqual({
+      management_board: { realization: { read: true, report: true } },
+      manager: {
+        realization: { read: true, plan: true, verifyTime: true, settings: true, report: true },
+        contracts: { read: true },
+      },
+      coordinator: { realization: { read: true, plan: true, report: true } },
+      worker: { realization: { read: true, execute: true, own: true } },
+      viewer: { all: true },
+      custom: { realization: { plan: true } },
+    });
+    const added = { realization: { read: true, verifyTime: true } };
+    const result = await groups();
+    expect(result.REALIZATION_QA.permissions).toEqual(added);
+    expect(result.SITE_MANAGERS.permissions).toEqual(added);
+    expect(result.TECHNICAL_REVIEW).toEqual({
+      name: 'Nazwa własna',
+      description: 'Opis własny',
+      permissions: { realization: { read: true, verifyTime: true, report: true }, contracts: { read: true } },
+    });
   });
 
-  it('powinien tworzyć funkcje', async () => {
-    await createSchema();
-    
-    // Sprawdź czy funkcje zostały utworzone
-    const qa = await source.query(`SELECT * FROM function_groups WHERE key = 'REALIZATION_QA'`);
-    expect(qa.length).toBe(1);
-    
-    const siteManagers = await source.query(`SELECT * FROM function_groups WHERE key = 'SITE_MANAGERS'`);
-    expect(siteManagers.length).toBe(1);
-    
-    // Sprawdź czy istniejąca funkcja nie została zmieniona
-    // Wstawiamy funkcję z kluczem, który już istnieje, ale nie modyfikujemy jej danych
-    await source.query(`INSERT INTO function_groups (key, name) VALUES ('TECHNICAL_REVIEW', 'Dział techniczny') ON CONFLICT (key) DO NOTHING`);
-    const technicalReview = await source.query(`SELECT * FROM function_groups WHERE key = 'TECHNICAL_REVIEW'`);
-    expect(technicalReview[0].name).toBe('Dział techniczny');
-  });
+  it('down przywraca stan sprzed up, także po dwukrotnym up', async () => {
+    await prepareSchema();
+    await seedExistingData();
+    const rolesBefore = await rolePermissions();
+    const groupsBefore = await groups();
 
-  it('powinien obsługiwać down migration', async () => {
-    await createSchema();
-    
-    // Wykonaj downgrade
-    const runner = source.createQueryRunner();
-    await runner.connect();
-    await new CreateRealizationOrders1798632000000().down(runner);
-    await runner.release();
-    
-    // Sprawdź czy tabele zostały usunięte
-    try {
-      await source.query(`SELECT * FROM realization_orders`);
-      fail('Tabele nie zostały usunięte');
-    } catch (error) {
-      // OK - błąd
+    await run('up');
+    const rolesAfter = await rolePermissions();
+    const groupsAfter = await groups();
+    await run('up');
+    expect(await rolePermissions()).toEqual(rolesAfter);
+    expect(await groups()).toEqual(groupsAfter);
+    expect(await source.query(`SELECT * FROM realization_type_settings`)).toHaveLength(13);
+
+    await run('down');
+
+    expect(await rolePermissions()).toEqual(rolesBefore);
+    expect(await groups()).toEqual(groupsBefore);
+    for (const relation of [
+      'realization_orders', 'realization_order_tasks', 'realization_type_settings',
+      'realization_order_seq', 'realization_migration_grants',
+    ]) {
+      const [row] = await source.query(`SELECT to_regclass($1) AS name`, [`${schema}.${relation}`]);
+      expect({ relation, name: row.name }).toEqual({ relation, name: null });
     }
   });
 
-  it('powinien ustawić uprawnienia dla funkcji po migracji', async () => {
-    await createSchema();
-    
-    // Sprawdź czy funkcje mają odpowiednie uprawnienia po migracji
-    const qa = await source.query(`SELECT permissions FROM function_groups WHERE key = 'REALIZATION_QA'`);
-    expect(qa[0].permissions).toHaveProperty('realization');
-    expect(qa[0].permissions.realization).toHaveProperty('read', true);
-    expect(qa[0].permissions.realization).toHaveProperty('verifyTime', true);
-    
-    const siteManagers = await source.query(`SELECT permissions FROM function_groups WHERE key = 'SITE_MANAGERS'`);
-    expect(siteManagers[0].permissions).toHaveProperty('realization');
-    expect(siteManagers[0].permissions.realization).toHaveProperty('read', true);
-    expect(siteManagers[0].permissions.realization).toHaveProperty('verifyTime', true);
-    
-    const technicalReview = await source.query(`SELECT permissions FROM function_groups WHERE key = 'TECHNICAL_REVIEW'`);
-    expect(technicalReview[0].permissions).toHaveProperty('realization');
-    expect(technicalReview[0].permissions.realization).toHaveProperty('read', true);
-    expect(technicalReview[0].permissions.realization).toHaveProperty('verifyTime', true);
-  });
+  it('down zachowuje zmiany wprowadzone po migracji', async () => {
+    await prepareSchema();
+    await insertRole('manager', {});
+    await insertGroup('SITE_MANAGERS', {});
+    await run('up');
 
-  it('powinien ustawić uprawnienia dla funkcji TECHNICAL_REVIEW wstawionej PRZED migracją', async () => {
-    const runner = source.createQueryRunner();
-    await runner.connect();
-    await runner.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
-    await runner.query(`CREATE SCHEMA "${schema}"`);
-    
-    // Minimalne tabele domenowe
-    for (const entity of [User, Role, Contract, Task]) {
-      const metadata = source.getMetadata(entity);
-      await runner.createTable(new Table({
-        name: metadata.tableName,
-        columns: metadata.columns.map(column => new TableColumn({
-          name: column.databaseName, type: source.driver.normalizeType(column),
-          length: column.length || undefined, precision: column.precision, scale: column.scale,
-          isPrimary: column.isPrimary, isGenerated: column.isGenerated,
-          generationStrategy: column.isGenerated ? 'increment' : undefined,
-          isNullable: !column.isPrimary, isArray: column.isArray,
-        })),
-      }));
-    }
-    
-    // Wykonaj migrację funkcji
-    await new CreateFunctionGroups1793553600000().up(runner);
-    
-    // Wstaw funkcję TECHNICAL_REVIEW bez uprawnień realization (przed migracją)
-    await runner.query(`
-      INSERT INTO function_groups (key, name) VALUES ('TECHNICAL_REVIEW', 'Dział techniczny') ON CONFLICT (key) DO NOTHING
-    `);
-    
-    // Wykonaj migrację zlecenia
-    await new CreateRealizationOrders1798632000000().up(runner);
-    
-    // Sprawdź czy funkcja TECHNICAL_REVIEW ma odpowiednie uprawnienia po migracji
-    const technicalReview = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'TECHNICAL_REVIEW'`);
-    expect(technicalReview[0].permissions).toHaveProperty('realization');
-    expect(technicalReview[0].permissions.realization).toHaveProperty('read', true);
-    expect(technicalReview[0].permissions.realization).toHaveProperty('verifyTime', true);
-    
-    // Sprawdź czy REALIZATION_QA i SITE_MANAGERS mają również uprawnienia
-    const qa = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'REALIZATION_QA'`);
-    expect(qa[0].permissions).toHaveProperty('realization');
-    expect(qa[0].permissions.realization).toHaveProperty('read', true);
-    expect(qa[0].permissions.realization).toHaveProperty('verifyTime', true);
-    
-    const siteManagers = await runner.query(`SELECT permissions FROM function_groups WHERE key = 'SITE_MANAGERS'`);
-    expect(siteManagers[0].permissions).toHaveProperty('realization');
-    expect(siteManagers[0].permissions.realization).toHaveProperty('read', true);
-    expect(siteManagers[0].permissions.realization).toHaveProperty('verifyTime', true);
-    
-    await runner.release();
+    // Administrator wyłącza jedną z dodanych akcji i dopisuje własną.
+    await source.query(
+      `UPDATE roles SET permissions = '{"realization":{"read":true,"plan":false,"own":true}}' WHERE name = 'manager'`
+    );
+    await source.query(`INSERT INTO users (id) VALUES (1)`);
+    await source.query(
+      `INSERT INTO user_function_groups (user_id, function_group_id) SELECT 1, id FROM function_groups WHERE key = 'REALIZATION_QA'`
+    );
+    await source.query(
+      `UPDATE function_groups SET permissions = permissions || '{"contracts":{"read":true}}' WHERE key = 'TECHNICAL_REVIEW'`
+    );
+
+    await run('down');
+
+    expect(await rolePermissions()).toEqual({ manager: { realization: { plan: false, own: true } } });
+    const result = await groups();
+    // Utworzona przez up, ale ma członka: zostaje bez dodanych akcji.
+    expect(result.REALIZATION_QA.permissions).toEqual({});
+    // Utworzona przez up, ale ma własne uprawnienia.
+    expect(result.TECHNICAL_REVIEW.permissions).toEqual({ contracts: { read: true } });
+    // Istniała przed up: nie jest kasowana.
+    expect(result.SITE_MANAGERS.permissions).toEqual({});
   });
 });

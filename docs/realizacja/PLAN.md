@@ -111,8 +111,10 @@ Pełne definicje kolumn są w zadaniach migracji.
 | coordinator | read, plan, report |
 | worker | read, execute |
 | viewer | read |
-Funkcje `REALIZATION_QA`, `SITE_MANAGERS`: `{"realization":{"read":true,"verifyTime":true}}`. `TECHNICAL_REVIEW` – bez zmian uprawnień
-(należy do Etapu 2); jej członkowie widzą kolejkę „Do odbioru” (endpointy odbioru sprawdzają członkostwo, nie `read`).
+Funkcje `REALIZATION_QA`, `SITE_MANAGERS`, `TECHNICAL_REVIEW`: `{"realization":{"read":true,"verifyTime":true}}`.
+`TECHNICAL_REVIEW` należy do Etapu 2: migracja A tylko dopisuje jej te dwie akcje (zakłada ją, jeśli brak), inne uprawnienia zostają.
+Endpointy odbioru sprawdzają członkostwo w funkcji, nie `read`.
+`down` migracji A zdejmuje tylko akcje dodane przez `up` (szczegóły w R-01).
 
 ## Zdarzenia (DomainEventBus) = typy wpisów audytu
 Lista w `contracts.ts` (R-03): ORDER_CREATED, ORDER_UPDATED, ORDER_CANCELLED, ORDER_COMPLETED, TASKS_ADDED, TASK_REMOVED,
