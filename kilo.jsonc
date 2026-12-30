@@ -1,0 +1,43 @@
+{
+  "$schema": "https://app.kilo.ai/config.json",
+  "mcp": {
+    "graphify": {
+      "enabled": true
+    },
+    "serena": {
+      "enabled": true
+    },
+    "context7": {
+      "enabled": true
+    }
+  },
+  "agent": {
+    "code": {
+      "permission": {
+        "graphify_*": "deny",
+        "serena_*": "deny",
+        "context7_*": "deny",
+        "sequential-thinking_*": "deny",
+        "memory_*": "deny",
+        "playwright_*": "deny",
+        "task": "deny",
+        "webfetch": "deny",
+        "websearch": "deny",
+                "agent_manager*": "deny",
+        "background_process": "deny",
+        "board_*": "deny",
+        "cron_*": "deny",
+        "schedule_wakeup": "deny",
+        "cancel_wakeup": "deny",
+        "chart": "deny",
+        "goal*": "deny",
+        "kilo_local_recall": "deny",
+        "open_plan": "deny",
+        "suggest": "deny",
+        "skill": "deny",
+        "bash": "ask"
+      }
+    }
+  },
+  "snapshot": false
+}
