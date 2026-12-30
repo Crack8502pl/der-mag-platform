@@ -47,7 +47,7 @@ export class DatabaseSeeder {
           tasks: { read: true, create: true, update: true, assign: true },
           completion: { read: true, decideContinue: true },
           prefabrication: { read: true },
-          realization: { read: true },
+          realization: { read: true, report: true },
           network: { read: true, createPool: true, updatePool: true, allocate: true, viewMatrix: true },
           bom: { read: true, create: true, update: true },
           devices: { read: true, create: true, update: true },
@@ -70,7 +70,7 @@ export class DatabaseSeeder {
           tasks: { read: true, create: true, update: true, assign: true },
           completion: { read: true, decideContinue: true },
           prefabrication: { read: true },
-          realization: { read: true },
+          realization: { read: true, plan: true, verifyTime: true, settings: true, report: true },
           network: { read: true, createPool: true, updatePool: true, allocate: true, viewMatrix: true },
           bom: { read: true, create: true, update: true },
           devices: { read: true, create: true, update: true },
@@ -93,7 +93,7 @@ export class DatabaseSeeder {
           tasks: { read: true, create: 'SERWIS', update: true, assign: true },
           completion: { read: true },
           prefabrication: { read: true },
-          realization: { read: true },
+          realization: { read: true, plan: true, report: true },
           network: { read: true, viewMatrix: true },
           bom: { read: true },
           devices: { read: true },
@@ -148,7 +148,7 @@ export class DatabaseSeeder {
         permissions: {
           dashboard: { read: true },
           tasks: { read: true, update: 'OWN' },
-          realization: { read: true },
+          realization: { read: true, execute: true },
           completion: { 
             read: true, scan: true, assignPallet: true, 
             reportMissing: true, complete: true 
@@ -235,12 +235,17 @@ export class DatabaseSeeder {
       { key: 'PROCESS_BUILDERS', name: 'Budowniczowie procesów' },
       { key: 'PROCESS_AUDITORS', name: 'Audytorzy procesów' },
       { key: 'TECHNICAL_REVIEW', name: 'Dział techniczny' },
+      { key: 'REALIZATION_QA', name: 'Kontrola jakości realizacji (QA)' },
+      { key: 'SITE_MANAGERS', name: 'Kierownicy robót' },
     ];
 
     for (const group of functionGroups) {
       const existing = await functionGroupRepo.findOne({ where: { key: group.key } });
       if (existing) continue;
-      await functionGroupRepo.save(functionGroupRepo.create({ ...group, permissions: {}, active: true }));
+      const permissions = group.key.startsWith('PROCESS_')
+        ? {}
+        : { realization: { read: true, verifyTime: true } };
+      await functionGroupRepo.save(functionGroupRepo.create({ ...group, permissions, active: true }));
     }
 
     console.log(`   ✅ Sprawdzono wymagane funkcje (${functionGroups.length})`);

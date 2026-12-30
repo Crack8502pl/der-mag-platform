@@ -280,7 +280,7 @@ export class RoleController {
         {
           name: 'realization',
           displayName: 'Realizacja',
-          actions: ['read']
+          actions: ['read', 'plan', 'execute', 'verifyTime', 'settings', 'report']
         },
         {
           name: 'network',
