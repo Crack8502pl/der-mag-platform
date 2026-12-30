@@ -130,3 +130,9 @@ const allow = (permissions: object) => (EffectivePermissionsService.forRequest a
 - Uprawnienia: `const { hasPermission } = usePermissions(); hasPermission('realization', 'plan')`.
 - Testy: vitest + @testing-library/react w `frontend/src/components/realization/__tests__/`, serwis mockowany `vi.mock`.
 - Daty pokazuj jako `toLocaleString('pl-PL')`. Etykiety statusów z mapy w `realization.types.ts`, nigdy surowy kod.
+## Środowisko
+- System Windows, terminal PowerShell. Nie używaj poleceń linuksowych
+  (ls -la, cat, grep, rm, touch, export) ani operatora &&.
+- Do czytania i szukania używaj narzędzi read, glob i grep zamiast terminala.
+- Zamiast && podawaj polecenia osobno.
+- Ścieżki ze spacjami bierz w cudzysłów.
