@@ -111,7 +111,7 @@ Pełne definicje kolumn są w zadaniach migracji.
 | coordinator | read, plan, report |
 | worker | read, execute |
 | viewer | read |
-Funkcje `REALIZATION_QA`, `SITE_MANAGERS`: `{"realization":{"read":true}}`. `TECHNICAL_REVIEW` – bez zmian uprawnień
+Funkcje `REALIZATION_QA`, `SITE_MANAGERS`: `{"realization":{"read":true,"verifyTime":true}}`. `TECHNICAL_REVIEW` – bez zmian uprawnień
 (należy do Etapu 2); jej członkowie widzą kolejkę „Do odbioru” (endpointy odbioru sprawdzają członkostwo, nie `read`).
 
 ## Zdarzenia (DomainEventBus) = typy wpisów audytu
