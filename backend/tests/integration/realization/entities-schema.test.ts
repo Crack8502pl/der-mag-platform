@@ -6,6 +6,7 @@ import { RealizationTypeSetting } from '../../../src/modules/realization/entitie
 import { RealizationShortage } from '../../../src/modules/realization/entities/RealizationShortage';
 import { RealizationShortageTask } from '../../../src/modules/realization/entities/RealizationShortageTask';
 import { RealizationScheduleEntry } from '../../../src/modules/realization/entities/RealizationScheduleEntry';
+import { RealizationExtraWorkDay } from '../../../src/modules/realization/entities/RealizationExtraWorkDay';
 
 describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
   let testDb: any;
@@ -99,6 +100,7 @@ describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
     ['RealizationShortage', RealizationShortage, 'realization_shortages'],
     ['RealizationShortageTask', RealizationShortageTask, 'realization_shortage_tasks'],
     ['RealizationScheduleEntry', RealizationScheduleEntry, 'realization_schedule_entries'],
+    ['RealizationExtraWorkDay', RealizationExtraWorkDay, 'realization_extra_work_days'],
   ])('Sprawdza zgodność encji %s z migracjami', async (_name, entity, table) => {
     const metadata = testDb.source.getMetadata(entity);
     const columns = await testDb.source.query(

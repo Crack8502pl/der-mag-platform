@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../../middleware/auth';
 import { checkPermission } from '../../../middleware/permissions';
+import { ExtraWorkDayController } from '../controllers/ExtraWorkDayController';
 import { OrdersController } from '../controllers/OrdersController';
 import { OrderTasksController } from '../controllers/OrderTasksController';
 import { ScheduleController } from '../controllers/ScheduleController';
@@ -26,6 +27,10 @@ router.get('/orders/:id/schedule', checkPermission('realization', 'read'), Sched
 router.post('/orders/:id/schedule', checkPermission('realization', 'plan'), ScheduleController.create);
 router.put('/schedule/:id', checkPermission('realization', 'plan'), ScheduleController.update);
 router.post('/schedule/:id/delete', checkPermission('realization', 'plan'), ScheduleController.remove);
+router.get('/orders/:id/extra-days', checkPermission('realization', 'read'), ExtraWorkDayController.listForOrder);
+router.post('/orders/:id/extra-days', checkPermission('realization', 'plan'), ExtraWorkDayController.add);
+router.get('/extra-days/late', checkPermission('realization', 'report'), ExtraWorkDayController.lateReport);
+router.post('/extra-days/:id/remove', checkPermission('realization', 'plan'), ExtraWorkDayController.remove);
 router.get('/settings/types', checkPermission('realization', 'read'), SettingsController.listTypes);
 router.put('/settings/types/:systemType', checkPermission('realization', 'settings'), SettingsController.updateType);
 router.get('/settings/activity-templates', checkPermission('realization', 'read'), SettingsController.listActivityTemplates);

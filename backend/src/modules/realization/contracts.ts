@@ -52,7 +52,7 @@ export const REALIZATION_EVENT_TYPES = [
   'REALIZATION_MATERIAL_UPDATED', 'REALIZATION_SCHEDULE_CHANGED', 'REALIZATION_SETTINGS_CHANGED',
   'REALIZATION_SUBMITTED', 'REALIZATION_DECISION_RECORDED', 'REALIZATION_ACCEPTED', 'REALIZATION_REJECTED',
   'REALIZATION_EFFECTS_APPLIED', 'REALIZATION_EFFECTS_FAILED', 'REALIZATION_PROTOCOL_GENERATED', 'REALIZATION_PROTOCOL_FAILED',
-  'REALIZATION_SHORTAGE_SUPPLEMENTED',
+  'REALIZATION_SHORTAGE_SUPPLEMENTED', 'REALIZATION_EXTRA_DAY_CHANGED',
 ] as const;
 
 export type RealizationEventType = typeof REALIZATION_EVENT_TYPES[number];
@@ -87,7 +87,8 @@ export const REALIZATION_EVENT_LABELS: Record<RealizationEventType, string> = {
   REALIZATION_EFFECTS_FAILED: 'Błąd aktualizacji statusów',
   REALIZATION_PROTOCOL_GENERATED: 'Wygenerowano protokół',
   REALIZATION_PROTOCOL_FAILED: 'Błąd generowania protokołu',
-  REALIZATION_SHORTAGE_SUPPLEMENTED: 'Potwierdzono uzupełnienie braku'
+  REALIZATION_SHORTAGE_SUPPLEMENTED: 'Potwierdzono uzupełnienie braku',
+  REALIZATION_EXTRA_DAY_CHANGED: 'Zmieniono dodatkowy dzień pracy'
 };
 
 export type RealizationAuditTarget = 'realization_order' | 'realization_order_task' | 'realization_settings' | 'realization_schedule' | 'realization_time_entry' | 'realization_photo' | 'realization_acceptance';

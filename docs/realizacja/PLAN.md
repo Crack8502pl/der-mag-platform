@@ -133,6 +133,9 @@ Endpointy odbioru sprawdzają członkostwo w funkcji, nie `read`.
   `valid_to` puste lub `>= D`, dzień tygodnia D (1=pon … 7=ndz) w `workDays`. Dni liczone w strefie `Europe/Warsaw`.
 - Brygada nieaktywna: członek widzi jej archiwum tylko do odczytu, za czas przynależności. Zapis pracy wymaga
   aktywnej brygady i członkostwa obowiązującego dziś.
+- Święta i dodatkowe dni (R-27d): osoba należy do brygady w dniu D (przy `active`, `valid_from`, `valid_to` jak wyżej),
+  gdy D jest w jej `workDays` i D nie jest świętem ustawowo wolnym **albo** ma na datę D dodany i niewycofany dodatkowy
+  dzień (`realization_extra_work_days`).
 - Samo `tasks.brigade_id` nie daje dostępu.
 - Praca w dzień spoza `workDays` przy widocznym zadaniu jest dozwolona i oznaczona do weryfikacji (godziny: znacznik
   `outside_work_days`; zdjęcia: decyzja audytora; czynności i materiały: znacznik w historii).

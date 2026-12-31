@@ -91,6 +91,7 @@ describePostgres('Harmonogram prac brygad (R-27a)', () => {
       conflicts: [],
       inactive: false,
       archived: false,
+      daysWithoutMembers: ['2027-01-05'],
     });
     expect(await service.listForOrder(orderId)).toEqual([created]);
     expect(await range(1)).toEqual([created]);

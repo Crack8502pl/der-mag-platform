@@ -1,6 +1,7 @@
-import type { DataSource, EntityManager } from 'typeorm';
+import { In, type DataSource, type EntityManager } from 'typeorm';
 import { AppDataSource } from '../../../config/database';
 import { Brigade } from '../../../entities/Brigade';
+import { BrigadeMember } from '../../../entities/BrigadeMember';
 import { warsawDay } from '../../../utils/warsawDay';
 import { domainEventBus, type DomainEventBus, type DomainEventInput } from '../../events/DomainEventBus';
 import { recordRealizationAudit } from '../audit';
@@ -9,6 +10,7 @@ import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationOrderTask } from '../entities/RealizationOrderTask';
 import { RealizationScheduleEntry } from '../entities/RealizationScheduleEntry';
 import { RealizationError } from '../errors';
+import { isHoliday, isoWeekday } from '../logic/holidays';
 import { parseIdList, parseIsoDate } from '../logic/validation';
 
 export interface ScheduleEntryView {
@@ -28,9 +30,11 @@ export interface ScheduleEntryView {
   inactive: boolean;
   /** D-4: brygada nieaktywna – wpis tylko do odczytu. */
   archived: boolean;
+  /** Dni wpisu (YYYY-MM-DD), w które żaden członek brygady nie pracuje. */
+  daysWithoutMembers: string[];
 }
 
-type ScheduleRow = Omit<ScheduleEntryView, 'startsAt' | 'endsAt'> & { startsAt: Date; endsAt: Date };
+type ScheduleRow = Omit<ScheduleEntryView, 'startsAt' | 'endsAt' | 'daysWithoutMembers'> & { startsAt: Date; endsAt: Date };
 
 type EntryData = Pick<RealizationScheduleEntry, 'orderTaskId' | 'brigadeId' | 'startsAt' | 'endsAt' | 'note'>;
 
@@ -78,6 +82,16 @@ const VIEW_SQL = `
 
 function invalid(message: string): RealizationError {
   return new RealizationError('VALIDATION_FAILED', message);
+}
+
+/** Dni kalendarzowe wpisu; koniec o północy nie obejmuje następnego dnia. */
+function entryDays(startsAt: Date, endsAt: Date): string[] {
+  const last = warsawDay(new Date(endsAt.getTime() - 1));
+  const days: string[] = [];
+  for (let day = warsawDay(startsAt); day <= last; day = new Date(Date.parse(day) + DAY_MS).toISOString().slice(0, 10)) {
+    days.push(day);
+  }
+  return days;
 }
 
 function parseEntry(input: unknown): EntryData {
@@ -181,7 +195,39 @@ export class ScheduleService {
 
   private async load(manager: EntityManager, where: string, parameters: unknown[]): Promise<ScheduleEntryView[]> {
     const rows = await manager.query(`${VIEW_SQL} AND ${where} ORDER BY e.starts_at, e.id`, parameters) as ScheduleRow[];
-    return rows.map(row => ({ ...row, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() }));
+    const daysWithoutMembers = await this.findDaysWithoutMembers(manager, rows);
+    return rows.map((row, index) => ({
+      ...row,
+      startsAt: row.startsAt.toISOString(),
+      endsAt: row.endsAt.toISOString(),
+      daysWithoutMembers: daysWithoutMembers[index],
+    }));
+  }
+
+  /**
+   * Reguła R-27d: członek (aktywny, w okresie valid_from–valid_to) pracuje w dniu D, gdy D jest w jego
+   * workDays i nie jest świętem albo ma na D niewycofany dodatkowy dzień.
+   */
+  private async findDaysWithoutMembers(manager: EntityManager, rows: ScheduleRow[]): Promise<string[][]> {
+    if (rows.length === 0) return [];
+    const members = await manager.getRepository(BrigadeMember).find({
+      where: { brigadeId: In([...new Set(rows.map(row => row.brigadeId))]), active: true },
+    });
+    const extraDays = await manager.query(
+      `SELECT brigade_member_id AS "memberId", work_date::text AS day
+       FROM realization_extra_work_days
+       WHERE removed_at IS NULL AND brigade_member_id = ANY($1::int[])`,
+      [members.map(member => member.id)],
+    ) as Array<{ memberId: number; day: string }>;
+    const extra = new Set(extraDays.map(({ memberId, day }) => `${memberId}:${day}`));
+
+    return rows.map(row => entryDays(row.startsAt, row.endsAt).filter(day => !members.some(member =>
+      member.brigadeId === row.brigadeId
+      && String(member.validFrom) <= day
+      && (!member.validTo || String(member.validTo) >= day)
+      && (extra.has(`${member.id}:${day}`)
+        // Święto wypadające w tygodniu też jest wolne; weekend z workDays – nie.
+        || (member.workDays?.includes(isoWeekday(day)) === true && !isHoliday(day))))));
   }
 
   private async loadOne(manager: EntityManager, id: number): Promise<ScheduleEntryView> {

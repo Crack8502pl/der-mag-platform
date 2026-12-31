@@ -119,6 +119,7 @@ import { RealizationTypeSetting } from '../modules/realization/entities/Realizat
 import { RealizationScheduleEntry } from '../modules/realization/entities/RealizationScheduleEntry';
 import { RealizationShortage } from '../modules/realization/entities/RealizationShortage';
 import { RealizationShortageTask } from '../modules/realization/entities/RealizationShortageTask';
+import { RealizationExtraWorkDay } from '../modules/realization/entities/RealizationExtraWorkDay';
 // Migrations
 import { InitialSchema1600000000000 } from '../migrations/1600000000000-InitialSchema';
 import { AddBrigadeIdToTasks1714000000000 } from '../migrations/1714000000000-AddBrigadeIdToTasks';
@@ -157,6 +158,7 @@ import { CreateWorkflowInstances1793647200000 } from '../migrations/20261102_cre
 import { CreateRealizationOrders1798632000000 } from '../migrations/20261230_create_realization_orders';
 import { CreateRealizationSchedule1798632000001 } from '../migrations/20261230_create_realization_schedule';
 import { CreateRealizationShortages1798632000004 } from '../migrations/20261230_create_realization_shortages';
+import { CreateRealizationExtraWorkDays1798632000005 } from '../migrations/20261231_create_realization_extra_work_days';
 import { AddRailwayReferenceData1796040000000 } from '../migrations/20261130_add_railway_reference_data';
 
 export const AppDataSource = new DataSource({
@@ -315,6 +317,7 @@ export const AppDataSource = new DataSource({
     RealizationScheduleEntry,
     RealizationShortage,
     RealizationShortageTask,
+    RealizationExtraWorkDay,
   ],
   subscribers: [],
   migrations: [
@@ -344,6 +347,7 @@ export const AppDataSource = new DataSource({
     CreateRealizationOrders1798632000000,
     CreateRealizationSchedule1798632000001,
     CreateRealizationShortages1798632000004,
+    CreateRealizationExtraWorkDays1798632000005,
     AddRailwayReferenceData1796040000000,
   ],
 });
