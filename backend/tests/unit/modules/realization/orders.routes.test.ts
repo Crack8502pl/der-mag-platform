@@ -12,17 +12,33 @@ jest.mock('../../../../src/modules/realization/services/RealizationOrderService'
   realizationOrders: {
     list: jest.fn(),
     create: jest.fn(),
-    getById: jest.fn(),
     update: jest.fn(),
     cancel: jest.fn(),
+  },
+}));
+jest.mock('../../../../src/modules/realization/services/OrderDetailService', () => ({
+  orderDetails: {
+    getDetail: jest.fn(),
+    availableTasks: jest.fn(),
+  },
+}));
+jest.mock('../../../../src/modules/realization/services/OrderTaskService', () => ({
+  orderTasks: {
+    addTasks: jest.fn(),
+    release: jest.fn(),
+    confirmSupplement: jest.fn(),
+    removeTask: jest.fn(),
+    syncActivities: jest.fn(),
   },
 }));
 
 import { EffectivePermissionsService } from '../../../../src/modules/function-groups/services/EffectivePermissionsService';
 import { realizationOrders } from '../../../../src/modules/realization/services/RealizationOrderService';
+import { orderDetails } from '../../../../src/modules/realization/services/OrderDetailService';
 import realizationRoutes from '../../../../src/modules/realization/routes/realization.routes';
 
-const service = realizationOrders as unknown as Record<'list' | 'create' | 'getById' | 'update' | 'cancel', jest.Mock>;
+const service = realizationOrders as unknown as Record<'list' | 'create' | 'update' | 'cancel', jest.Mock>;
+const details = orderDetails as unknown as Record<'getDetail' | 'availableTasks', jest.Mock>;
 const forRequest = EffectivePermissionsService.forRequest as jest.Mock;
 
 const allow = (permissions: object) => forRequest.mockResolvedValue({
@@ -83,7 +99,7 @@ describe('trasy zleceń realizacji', () => {
 
   it('RealizationError NOT_FOUND z serwisu daje 404 z kodem i komunikatem po polsku', async () => {
     allow({ realization: { read: true } });
-    service.getById.mockRejectedValue(new RealizationError('NOT_FOUND', 'Zlecenie nie istnieje.'));
+    details.getDetail.mockRejectedValue(new RealizationError('NOT_FOUND', 'Zlecenie nie istnieje.'));
 
     const res = await request(app).get('/api/realization/orders/5');
 
@@ -93,7 +109,7 @@ describe('trasy zleceń realizacji', () => {
 
   it('nieznany wyjątek z serwisu daje 500 z komunikatem po polsku bez treści wyjątku', async () => {
     allow({ realization: { read: true } });
-    service.getById.mockRejectedValue(new Error('tajny szczegół bazy'));
+    details.getDetail.mockRejectedValue(new Error('tajny szczegół bazy'));
 
     const res = await request(app).get('/api/realization/orders/5');
 
@@ -119,7 +135,7 @@ describe('trasy zleceń realizacji', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ success: false, code: 'VALIDATION_FAILED' });
-    expect(service.getById).not.toHaveBeenCalled();
+    expect(details.getDetail).not.toHaveBeenCalled();
   });
 
   it('uprawnienie admina all przepuszcza do listy zleceń', async () => {
@@ -132,15 +148,15 @@ describe('trasy zleceń realizacji', () => {
     expect(res.body).toEqual({ success: true, data: [] });
   });
 
-  it('GET /orders/:id z uprawnieniem read zwraca 200', async () => {
+  it('GET /orders/:id z uprawnieniem read zwraca 200 i wynik getDetail z aktorem', async () => {
     allow({ realization: { read: true } });
-    service.getById.mockResolvedValue({ id: 5 });
+    details.getDetail.mockResolvedValue({ order: { id: 5 }, tasks: [] });
 
     const res = await request(app).get('/api/realization/orders/5');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ success: true, data: { id: 5 } });
-    expect(service.getById).toHaveBeenCalledWith(5);
+    expect(res.body).toEqual({ success: true, data: { order: { id: 5 }, tasks: [] } });
+    expect(details.getDetail).toHaveBeenCalledWith(5, { id: 1, permissions: { realization: { read: true } } });
   });
 
   it('GET /orders/:id bez uprawnienia realization.read zwraca 403', async () => {
@@ -149,7 +165,27 @@ describe('trasy zleceń realizacji', () => {
     const res = await request(app).get('/api/realization/orders/5');
 
     expect(res.status).toBe(403);
-    expect(service.getById).not.toHaveBeenCalled();
+    expect(details.getDetail).not.toHaveBeenCalled();
+  });
+
+  it('pracownik z ograniczeniem brygadowym dostaje pustą listę zleceń (D-6)', async () => {
+    allow({ realization: { read: true, execute: true } });
+
+    const res = await request(app).get('/api/realization/orders');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ success: true, data: [] });
+    expect(service.list).not.toHaveBeenCalled();
+  });
+
+  it('pracownik z ograniczeniem brygadowym dostaje 404 przy szczegółach zlecenia (D-6)', async () => {
+    allow({ realization: { read: true, execute: true } });
+
+    const res = await request(app).get('/api/realization/orders/5');
+
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ success: false, code: 'NOT_FOUND', message: 'Zlecenie nie istnieje.' });
+    expect(details.getDetail).not.toHaveBeenCalled();
   });
 
   it('PUT /orders/:id z samym read zwraca 403', async () => {
@@ -199,7 +235,7 @@ describe('trasy zleceń realizacji', () => {
 
     expect(res.status).toBe(400);
     expect(res.body).toMatchObject({ success: false, code: 'VALIDATION_FAILED' });
-    expect(service.getById).not.toHaveBeenCalled();
+    expect(details.getDetail).not.toHaveBeenCalled();
   });
 
   it('contractId w zapytaniu większy niż zakres int4 daje 400, nie 500', async () => {
