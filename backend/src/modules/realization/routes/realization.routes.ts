@@ -3,6 +3,7 @@ import { authenticate } from '../../../middleware/auth';
 import { checkPermission } from '../../../middleware/permissions';
 import { OrdersController } from '../controllers/OrdersController';
 import { OrderTasksController } from '../controllers/OrderTasksController';
+import { SettingsController } from '../controllers/SettingsController';
 
 const router = Router();
 router.use(authenticate);
@@ -18,4 +19,6 @@ router.post('/order-tasks/release', OrderTasksController.release);
 router.post('/order-tasks/:id/shortages/:completionItemId/supplement', OrderTasksController.supplement);
 router.post('/order-tasks/:id/remove', checkPermission('realization', 'plan'), OrderTasksController.remove);
 router.post('/order-tasks/:id/sync-activities', checkPermission('realization', 'plan'), OrderTasksController.syncActivities);
+router.get('/settings/types', checkPermission('realization', 'read'), SettingsController.listTypes);
+router.put('/settings/types/:systemType', checkPermission('realization', 'settings'), SettingsController.updateType);
 export default router;
