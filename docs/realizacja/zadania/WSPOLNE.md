@@ -175,3 +175,8 @@ Test „→ błąd” z bazy: `await expect(...).rejects.toThrow(/nazwa_ogranicz
 - W testach mocki rzutuj jako `jest.Mock`.
 - Testowa baza: `postgresql://postgres:test@localhost:55432/grover_test` (kontener `grover-test-db`).
 - Nie zgaduj haseł i nie próbuj innych baz. Jeśli połączenie nie działa, zatrzymaj się i zapytaj.
+## Motywy
+- Portal ma motyw ciemny (grover) i jasny (husky). Każdy ekran musi działać w obu.
+- Kolory tylko ze zmiennych z styles/grover-theme.css i husky-theme.css
+  (np. --border-color, --bg-card, --text-primary, --error). Bez kolorów na sztywno.
+- Nie używaj zmiennej, której nie ma w plikach motywów.

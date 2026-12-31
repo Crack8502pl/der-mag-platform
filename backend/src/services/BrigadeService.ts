@@ -5,6 +5,14 @@ import { AppDataSource } from '../config/database';
 import { Brigade } from '../entities/Brigade';
 import { BrigadeMember } from '../entities/BrigadeMember';
 import { User } from '../entities/User';
+import { IsNull, MoreThanOrEqual } from 'typeorm';
+
+// Dzień w formacie YYYY-MM-DD (UTC, jak w WorkflowInstanceService)
+const isoDay = (value: Date | string = new Date()): string =>
+  value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+
+const isNotEnded = (member: BrigadeMember): boolean =>
+  !member.validTo || isoDay(member.validTo) >= isoDay();
 
 export class BrigadeService {
   private brigadeRepository = AppDataSource.getRepository(Brigade);
@@ -43,10 +51,13 @@ export class BrigadeService {
    * Get brigade by ID
    */
   async getBrigadeById(id: number): Promise<Brigade | null> {
-    return await this.brigadeRepository.findOne({
+    const brigade = await this.brigadeRepository.findOne({
       where: { id },
       relations: ['members', 'members.user'],
     });
+    // Tylko do odczytu: nie zapisuj tej encji, bo TypeORM odpiąłby pominiętych członków
+    if (brigade?.members) brigade.members = brigade.members.filter(isNotEnded);
+    return brigade;
   }
 
   /**
@@ -70,7 +81,12 @@ export class BrigadeService {
 
     const queryBuilder = this.brigadeRepository
       .createQueryBuilder('brigade')
-      .leftJoinAndSelect('brigade.members', 'members')
+      .leftJoinAndSelect(
+        'brigade.members',
+        'members',
+        'members.validTo IS NULL OR members.validTo >= :today',
+        { today: isoDay() }
+      )
       .leftJoinAndSelect('members.user', 'user');
 
     if (filters?.active !== undefined) {
@@ -96,7 +112,8 @@ export class BrigadeService {
     id: number,
     data: Partial<Brigade>
   ): Promise<Brigade | null> {
-    const brigade = await this.getBrigadeById(id);
+    // Bez relacji: zapis encji z przefiltrowanymi członkami odpiąłby zakończonych
+    const brigade = await this.brigadeRepository.findOne({ where: { id } });
     if (!brigade) {
       throw new Error('Brygada nie znaleziona');
     }
@@ -111,8 +128,11 @@ export class BrigadeService {
       }
     }
 
-    Object.assign(brigade, data);
-    return await this.brigadeRepository.save(brigade);
+    // Relacje z treści żądania są ignorowane
+    const { members, serviceTasks, tasks, ...fields } = data;
+    Object.assign(brigade, fields);
+    await this.brigadeRepository.save(brigade);
+    return this.getBrigadeById(id);
   }
 
   /**
@@ -122,6 +142,11 @@ export class BrigadeService {
     const brigade = await this.getBrigadeById(id);
     if (!brigade) {
       throw new Error('Brygada nie znaleziona');
+    }
+
+    // Liczone osobno: getBrigadeById pomija zakończone członkostwa
+    if (await this.memberRepository.count({ where: { brigadeId: id } })) {
+      throw new Error('Brygada ma historię członków. Oznacz ją jako nieaktywną.');
     }
 
     await this.brigadeRepository.remove(brigade);
@@ -232,7 +257,12 @@ export class BrigadeService {
     const userId = member.userId;
     const brigadeId = member.brigadeId;
 
-    await this.memberRepository.remove(member);
+    // Historia zostaje: zamiast kasować kończymy członkostwo wczorajszą datą
+    const yesterday = isoDay(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    if (!member.validTo || isoDay(member.validTo) > yesterday) {
+      member.validTo = yesterday as unknown as Date;
+      await this.memberRepository.save(member);
+    }
 
     // NOWE: Powiadom usuniętego członka
     if (userId && tasksCount > 0) {
@@ -252,7 +282,8 @@ export class BrigadeService {
       .createQueryBuilder('member')
       .leftJoinAndSelect('member.user', 'user')
       .leftJoinAndSelect('user.role', 'role')
-      .where('member.brigadeId = :brigadeId', { brigadeId });
+      .where('member.brigadeId = :brigadeId', { brigadeId })
+      .andWhere('(member.validTo IS NULL OR member.validTo >= :today)', { today: isoDay() });
 
     if (filters?.active !== undefined) {
       queryBuilder.andWhere('member.active = :active', {
@@ -270,7 +301,10 @@ export class BrigadeService {
    */
   async getUserBrigades(userId: number): Promise<BrigadeMember[]> {
     return await this.memberRepository.find({
-      where: { userId, active: true },
+      where: [
+        { userId, active: true, validTo: IsNull() },
+        { userId, active: true, validTo: MoreThanOrEqual(isoDay() as unknown as Date) },
+      ],
       relations: ['brigade'],
       order: { validFrom: 'DESC' },
     });
@@ -317,9 +351,9 @@ export class BrigadeService {
       throw new Error('Brygada nie znaleziona');
     }
 
-    const totalMembers = brigade.members?.length || 0;
-    const activeMembers =
-      brigade.members?.filter((m) => m.active).length || 0;
+    const members = brigade.members?.filter(isNotEnded) ?? [];
+    const totalMembers = members.length;
+    const activeMembers = members.filter((m) => m.active).length;
     const tasksCount = brigade.serviceTasks?.length || 0;
 
     return {

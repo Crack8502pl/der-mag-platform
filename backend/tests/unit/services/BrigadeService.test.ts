@@ -159,8 +159,13 @@ describe('BrigadeService', () => {
       mockBrigadeRepository.findOne.mockResolvedValue(mockBrigade);
       mockBrigadeRepository.save.mockResolvedValue(updatedBrigade);
 
-      const result = await service.updateBrigade(1, { name: 'New Name' } as Partial<Brigade>);
+      mockBrigadeRepository.findOne
+        .mockResolvedValueOnce(mockBrigade)
+        .mockResolvedValueOnce(updatedBrigade);
 
+      const result = await service.updateBrigade(1, { name: 'New Name', members: [] } as Partial<Brigade>);
+
+      expect(mockBrigadeRepository.findOne).toHaveBeenNthCalledWith(1, { where: { id: 1 } });
       expect(mockBrigadeRepository.save).toHaveBeenCalled();
       expect(result).toEqual(updatedBrigade);
     });
@@ -194,6 +199,16 @@ describe('BrigadeService', () => {
       await service.deleteBrigade(1);
 
       expect(mockBrigadeRepository.remove).toHaveBeenCalledWith(mockBrigade);
+    });
+
+    it('nie usuwa brygady z historią członków', async () => {
+      mockBrigadeRepository.findOne.mockResolvedValue({ id: 1, members: [] });
+      mockMemberRepository.count.mockResolvedValue(1);
+
+      await expect(service.deleteBrigade(1)).rejects.toThrow(
+        'Brygada ma historię członków. Oznacz ją jako nieaktywną.'
+      );
+      expect(mockBrigadeRepository.remove).not.toHaveBeenCalled();
     });
 
     it('should throw error when brigade not found', async () => {
@@ -304,19 +319,37 @@ describe('BrigadeService', () => {
   });
 
   describe('removeMember', () => {
-    it('should remove member successfully', async () => {
+    const day = (offset: number) =>
+      new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+
+    it('ustawia validTo na wczoraj i nie kasuje wiersza', async () => {
       const mockMember = {
         id: 10,
         userId: 5,
         brigadeId: 1,
+        active: true,
+        validTo: null,
         brigade: { serviceTasks: [] },
       } as any;
       mockMemberRepository.findOne.mockResolvedValue(mockMember);
-      mockMemberRepository.remove.mockResolvedValue(undefined);
 
       await service.removeMember(10);
 
-      expect(mockMemberRepository.remove).toHaveBeenCalledWith(mockMember);
+      expect(mockMemberRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ validTo: day(-1), active: true })
+      );
+      expect(mockMemberRepository.remove).not.toHaveBeenCalled();
+    });
+
+    it('nie zmienia wcześniejszej daty końca', async () => {
+      const mockMember = { id: 10, userId: 5, brigadeId: 1, validTo: '2020-01-01' } as any;
+      mockMemberRepository.findOne.mockResolvedValue(mockMember);
+
+      await service.removeMember(10);
+
+      expect(mockMember.validTo).toBe('2020-01-01');
+      expect(mockMemberRepository.save).not.toHaveBeenCalled();
+      expect(mockMemberRepository.remove).not.toHaveBeenCalled();
     });
 
     it('should throw error when member not found', async () => {
@@ -359,7 +392,12 @@ describe('BrigadeService', () => {
       const result = await service.getUserBrigades(5);
       expect(result).toHaveLength(1);
       expect(mockMemberRepository.find).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { userId: 5, active: true } })
+        expect.objectContaining({
+          where: [
+            expect.objectContaining({ userId: 5, active: true }),
+            expect.objectContaining({ userId: 5, active: true }),
+          ],
+        })
       );
     });
   });

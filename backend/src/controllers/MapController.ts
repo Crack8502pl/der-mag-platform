@@ -38,7 +38,12 @@ export class MapController {
           .andWhere('st.deletedAt IS NULL');
         if (!canViewAll) {
           stQb = stQb.innerJoin('brigades', 'b', 'b.id = st.brigadeId')
-            .innerJoin('brigade_members', 'bm', 'bm.brigadeId = b.id AND bm.userId = :userId AND bm.active = true', { userId });
+            .innerJoin(
+              'brigade_members',
+              'bm',
+              'bm.brigadeId = b.id AND bm.userId = :userId AND bm.active = true AND bm.validFrom <= :today AND (bm.validTo IS NULL OR bm.validTo >= :today)',
+              { userId, today: new Date().toISOString().slice(0, 10) }
+            );
         }
         serviceTasks = await stQb.getMany();
       } catch (err) {
