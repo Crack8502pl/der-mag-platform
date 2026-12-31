@@ -179,4 +179,218 @@ describePostgres('Wczytywanie logistyki i braków (R-15a)', () => {
     expect(computeReadiness(loaded.input).ready).toBe(false);
     await expect(service.loadReadinessInput(testDb.source.manager, 999)).rejects.toMatchObject({ status: 404 });
   });
+
+  describe('akceptacja i uzupełnienie (R-15b)', () => {
+    const REASON = 'Akceptacja w teście';
+    const projectManager: RealizationActor = { id: 2, permissions: {} };
+    const technical: RealizationActor = { id: 3, permissions: {} };
+    const siteManager: RealizationActor = { id: 4, permissions: {} };
+    const stranger: RealizationActor = { id: 5, permissions: {} };
+    const admin: RealizationActor = { id: 6, permissions: { all: true } };
+
+    beforeEach(async () => {
+      await sql(`INSERT INTO users (id) VALUES (2), (3), (4), (5), (6)`);
+      await sql(`UPDATE users SET active = TRUE`);
+      await sql(`UPDATE contracts SET project_manager_id = 2`);
+      await sql(
+        `INSERT INTO user_function_groups (user_id, function_group_id, valid_from)
+         SELECT m.user_id, fg.id, now() - interval '1 day'
+         FROM (VALUES (3, 'TECHNICAL_REVIEW'), (4, 'SITE_MANAGERS')) AS m(user_id, key)
+         JOIN function_groups fg ON fg.key = m.key`,
+      );
+    });
+
+    async function createOrderTasks(taskIds: number[]) {
+      const order = await orders.create({ contractId: 1, title: 'Zlecenie testowe' }, actor);
+      return (await service.addTasks(order.id, taskIds, actor)).map(orderTask => orderTask.id);
+    }
+
+    async function addLogistics(taskNumber: string, status: string) {
+      await sql(
+        `INSERT INTO subsystem_tasks (task_number, task_type, status, metadata) VALUES ($1, 'BUDYNEK', $2, '{}')`,
+        [taskNumber, status],
+      );
+    }
+
+    async function addShortages(...ids: number[]) {
+      await addCompletion(1, 1, 'IN_PROGRESS');
+      for (const id of ids) {
+        await addItem(id, 1, 'MISSING');
+      }
+    }
+
+    async function readiness(orderTaskId: number) {
+      return computeReadiness((await service.loadReadinessInput(testDb.source.manager, orderTaskId)).input);
+    }
+
+    async function audits(eventType: string) {
+      const rows = await sql(`SELECT details FROM audit_logs WHERE event_type = $1 ORDER BY id`, [eventType]);
+      return rows.map((row: { details: unknown }) => row.details);
+    }
+
+    async function expectNothingSaved() {
+      expect(await sql(`SELECT id FROM realization_shortages`)).toEqual([]);
+      expect(await sql(`SELECT id FROM realization_shortage_tasks`)).toEqual([]);
+      expect(await sql(`SELECT id FROM realization_order_tasks WHERE release_kind IS NOT NULL`)).toEqual([]);
+      expect(await audits('REALIZATION_TASKS_RELEASED')).toEqual([]);
+    }
+
+    it('dopuszcza zadania bez logistyki, a po pojawieniu się logistyki przyjmuje OVERRIDE', async () => {
+      const ids = await createOrderTasks([1, 2]);
+
+      const released = await service.release(ids, REASON, undefined, actor);
+
+      expect(released.map(orderTask => orderTask.releaseKind)).toEqual(['NO_LOGISTICS', 'NO_LOGISTICS']);
+      expect((await readiness(ids[0])).ready).toBe(true);
+      expect((await readiness(ids[1])).ready).toBe(true);
+
+      await addLogistics('Z00010126', 'CREATED');
+      expect((await readiness(ids[0])).ready).toBe(false);
+      const [again] = await service.release([ids[0]], REASON, [], actor);
+      expect(again.releaseKind).toBe('OVERRIDE');
+      expect((await readiness(ids[0])).ready).toBe(true);
+    });
+
+    it('nie zapisuje niczego, gdy w paczce jest zadanie już gotowe', async () => {
+      await addLogistics('Z00010126', 'CREATED');
+      await addLogistics('Z00020126', 'PREFABRICATION_COMPLETED');
+      const ids = await createOrderTasks([1, 2]);
+
+      await expect(service.release(ids, REASON, [], actor)).rejects.toMatchObject({
+        status: 409,
+        details: [{ orderTaskId: ids[1], taskNumber: 'Z00020126', problem: 'Zadanie jest już gotowe – akceptacja niepotrzebna' }],
+      });
+      await expectNothingSaved();
+
+      const [released] = await service.release([ids[0]], REASON, [], actor);
+      expect(released.releaseKind).toBe('OVERRIDE');
+    });
+
+    it('akceptacja braku ze wskazaniem jednego zadania usuwa go z drugiego', async () => {
+      const ids = await createOrderTasks([1, 2]);
+      await addShortages(1);
+      expect(await itemIds([1, 2])).toEqual([[1], [1]]);
+
+      await service.release(ids, REASON, [{ completionItemId: 1, taskIds: [1], substitute: '  Zamiennik  ' }], projectManager);
+
+      expect(await itemIds([1, 2])).toEqual([[1], []]);
+      expect((await shortages([1])).get(1)?.[0]).toMatchObject({ accepted: true, substitute: 'Zamiennik' });
+      // bez „plan” dopuszczone zostaje tylko zadanie, przy którym brak pozostał
+      expect((await readiness(ids[0])).ready).toBe(true);
+      expect((await readiness(ids[1])).ready).toBe(false);
+      expect(await audits('REALIZATION_TASKS_RELEASED')).toEqual([
+        expect.objectContaining({
+          orderTaskIds: ids,
+          kinds: { [ids[0]]: 'NO_LOGISTICS' },
+          approvedAs: 'PROJECT_MANAGER',
+          shortages: [{ completionItemId: 1, materialName: 'Materiał 1', taskIds: [1], substitute: 'Zamiennik' }],
+        }),
+      ]);
+    });
+
+    it.each([
+      ['brak wpisu', []],
+      ['puste taskIds', [{ completionItemId: 1, taskIds: [] }]],
+      ['zadanie z innego podsystemu', [{ completionItemId: 1, taskIds: [1, 3] }]],
+    ])('odrzuca akceptację: %s', async (_name, entries) => {
+      const ids = await createOrderTasks([1]);
+      await addShortages(1);
+
+      await expect(service.release(ids, REASON, entries, technical)).rejects.toMatchObject({
+        status: 409,
+        details: [{ orderTaskId: ids[0], taskNumber: 'Z00010126', problem: 'Wskaż zadania, których dotyczy brak' }],
+      });
+      await expectNothingSaved();
+    });
+
+    it('zwraca 404 dla nieistniejącej pozycji kompletacji i niczego nie zapisuje', async () => {
+      const ids = await createOrderTasks([1]);
+      await addShortages(1);
+
+      await expect(service.release(ids, REASON, [
+        { completionItemId: 1, taskIds: [1] },
+        { completionItemId: 999, taskIds: [1] },
+      ], admin)).rejects.toMatchObject({ status: 404 });
+      await expectNothingSaved();
+    });
+
+    it.each([
+      ['kierownik projektu', projectManager, 'PROJECT_MANAGER'],
+      ['dział techniczny', technical, 'TECHNICAL'],
+      ['admin', admin, 'ADMIN'],
+    ])('brak akceptuje: %s', async (_name, approver, approvedAs) => {
+      const ids = await createOrderTasks([1]);
+      await addShortages(1);
+
+      await service.release(ids, REASON, [{ completionItemId: 1, taskIds: [1] }], approver);
+
+      expect(await audits('REALIZATION_TASKS_RELEASED')).toEqual([expect.objectContaining({ approvedAs })]);
+    });
+
+    it('nie pozwala akceptować braku z samym „plan” ani zadania bez braków bez „plan”', async () => {
+      const ids = await createOrderTasks([1, 3]);
+      await addShortages(1);
+
+      await expect(service.release([ids[0]], REASON, [{ completionItemId: 1, taskIds: [1] }], actor))
+        .rejects.toMatchObject({ status: 403 });
+      await expect(service.release([ids[1]], REASON, [], projectManager)).rejects.toMatchObject({ status: 403 });
+      await expectNothingSaved();
+    });
+
+    it('przyjmuje brak przy zadaniu odebranym, a odrzuca anulowane i krótki powód', async () => {
+      const ids = await createOrderTasks([1, 2]);
+      await addShortages(1);
+      const entries = [{ completionItemId: 1, taskIds: [1] }];
+
+      await expect(service.release([ids[0]], 'krótki', entries, admin)).rejects.toMatchObject({ status: 400 });
+      await addLogistics('Z00020126', 'CANCELLED');
+      await expect(service.release([ids[1]], REASON, entries, admin)).rejects.toMatchObject({
+        status: 409,
+        details: [expect.objectContaining({ problem: 'Zadanie anulowane w logistyce nie może być dopuszczone' })],
+      });
+      await expectNothingSaved();
+
+      await sql(`UPDATE realization_order_tasks SET status = 'ACCEPTED' WHERE id = $1`, [ids[0]]);
+      const [accepted] = await service.release([ids[0]], REASON, entries, admin);
+      expect(accepted.releaseKind).toBeNull();
+      expect((await shortages([1])).get(1)?.[0].accepted).toBe(true);
+    });
+
+    it('zapisuje osobny wpis audytu dla każdego zlecenia', async () => {
+      const first = await createOrderTasks([1]);
+      const second = await createOrderTasks([3]);
+
+      await service.release([...first, ...second], REASON, [], actor);
+
+      const entries = await audits('REALIZATION_TASKS_RELEASED');
+      expect(entries.map((entry: { orderTaskIds: number[] }) => entry.orderTaskIds)).toEqual([first, second]);
+    });
+
+    it('potwierdza uzupełnienie każdej pozycji osobno', async () => {
+      const [orderTaskId] = await createOrderTasks([1]);
+      await addShortages(1, 2, 3);
+      await service.release([orderTaskId], REASON, [
+        { completionItemId: 1, taskIds: [1] },
+        { completionItemId: 2, taskIds: [1] },
+        { completionItemId: 3, taskIds: [1], substitute: 'Zamiennik' },
+      ], admin);
+      const supplemented = async () => (await shortages([1])).get(1)?.map(shortage => shortage.supplemented);
+
+      for (const other of [stranger, projectManager, admin, actor]) {
+        await expect(service.confirmSupplement(orderTaskId, 1, other)).rejects.toMatchObject({ status: 403 });
+      }
+      await service.confirmSupplement(orderTaskId, 1, siteManager);
+      expect(await supplemented()).toEqual([true, false, false]);
+      await expect(service.confirmSupplement(orderTaskId, 1, siteManager)).rejects.toMatchObject({ status: 409 });
+      await expect(service.confirmSupplement(orderTaskId, 3, technical)).rejects.toMatchObject({ status: 409 });
+      await expect(service.confirmSupplement(orderTaskId, 999, technical)).rejects.toMatchObject({ status: 404 });
+      await service.confirmSupplement(orderTaskId, 2, technical);
+      expect(await supplemented()).toEqual([true, true, false]);
+
+      expect(await audits('REALIZATION_SHORTAGE_SUPPLEMENTED')).toEqual([
+        expect.objectContaining({ orderTaskId, completionItemId: 1, materialName: 'Materiał 1' }),
+        expect.objectContaining({ orderTaskId, completionItemId: 2, materialName: 'Materiał 2' }),
+      ]);
+    });
+  });
 });

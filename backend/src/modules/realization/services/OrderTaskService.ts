@@ -1,14 +1,17 @@
-import type { DataSource, EntityManager } from 'typeorm';
+import { In, type DataSource, type EntityManager } from 'typeorm';
 import { AppDataSource } from '../../../config/database';
 import { ActivityTemplate } from '../../../entities/ActivityTemplate';
 import { TaskActivity } from '../../../entities/TaskActivity';
 import { domainEventBus, type DomainEventBus } from '../../events/DomainEventBus';
+import { activeMembers } from '../../function-groups/services/FunctionGroupService';
 import { recordRealizationAudit } from '../audit';
-import { AUXILIARY_TASK_TYPES, type RealizationActor } from '../contracts';
+import { AUXILIARY_TASK_TYPES, PARTY_FUNCTION_KEYS, type RealizationActor, type ReleaseKind } from '../contracts';
 import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationOrderTask } from '../entities/RealizationOrderTask';
+import { RealizationShortage } from '../entities/RealizationShortage';
+import { RealizationShortageTask } from '../entities/RealizationShortageTask';
 import { RealizationError } from '../errors';
-import type { ReadinessInput } from '../logic/readiness';
+import { computeReadiness, type ReadinessInput } from '../logic/readiness';
 import { parseIdList, parseReason } from '../logic/validation';
 
 export type LogisticsInput = Pick<ReadinessInput, 'subsystemTaskStatus' | 'requiresPrefabrication' | 'auxiliaryTasks'>;
@@ -32,6 +35,44 @@ interface TaskProblem {
   taskId: number;
   taskNumber: string | null;
   problem: string;
+}
+
+export type ApproverRole = 'PROJECT_MANAGER' | 'TECHNICAL' | 'ADMIN';
+
+interface ShortageAcceptance {
+  taskIds: number[];
+  substitute: string | null;
+}
+
+const MAX_SUBSTITUTE_LENGTH = 500;
+const INVALID_SHORTAGES = 'Nieprawidłowa lista braków.';
+
+/** Wpisy braków z żądania, klucz completionItemId. Pusta lista zadań to problem 409, nie błąd formatu. */
+function parseShortageAcceptances(value: unknown): Map<number, ShortageAcceptance> {
+  const result = new Map<number, ShortageAcceptance>();
+  if (value === undefined || value === null) {
+    return result;
+  }
+  if (!Array.isArray(value)) {
+    throw new RealizationError('VALIDATION_FAILED', INVALID_SHORTAGES);
+  }
+  for (const entry of value as unknown[]) {
+    const { completionItemId, taskIds, substitute } = (entry ?? {}) as Record<string, unknown>;
+    const [itemId] = parseIdList([completionItemId], INVALID_SHORTAGES);
+    if (result.has(itemId) || (substitute !== undefined && substitute !== null && typeof substitute !== 'string')) {
+      throw new RealizationError('VALIDATION_FAILED', INVALID_SHORTAGES);
+    }
+    const trimmed = typeof substitute === 'string' ? substitute.trim() : '';
+    if (trimmed.length > MAX_SUBSTITUTE_LENGTH) {
+      throw new RealizationError('VALIDATION_FAILED', 'Zamiennik może mieć najwyżej 500 znaków.');
+    }
+    const empty = taskIds === undefined || taskIds === null || (Array.isArray(taskIds) && taskIds.length === 0);
+    result.set(itemId, {
+      taskIds: empty ? [] : parseIdList(taskIds, INVALID_SHORTAGES),
+      substitute: trimmed || null,
+    });
+  }
+  return result;
 }
 
 const UNIQUE_TASK_INDEX = 'uq_realization_order_tasks_task';
@@ -145,6 +186,241 @@ export class OrderTaskService {
       });
       return { added };
     });
+  }
+
+  /** Akceptacja braków z magazynu i startu niegotowych zadań. */
+  async release(
+    orderTaskIds: unknown,
+    reason: unknown,
+    shortages: unknown,
+    actor: RealizationActor,
+  ): Promise<RealizationOrderTask[]> {
+    const ids = parseIdList(orderTaskIds, 'Wskaż od 1 do 200 różnych zadań zlecenia.').sort((a, b) => a - b);
+    const releaseReason = parseReason(reason, 'Podaj powód akceptacji (co najmniej 10 znaków).');
+    const acceptances = parseShortageAcceptances(shortages);
+    const canPlan = actor.permissions.all === true || actor.permissions.realization?.plan === true;
+
+    return this.bus.afterCommit(this.dataSource, async (manager, emit) => {
+      const repository = manager.getRepository(RealizationOrderTask);
+      const found = await repository.find({ where: { id: In(ids) } });
+      if (found.length !== ids.length) {
+        throw new RealizationError('NOT_FOUND', 'Zadanie zlecenia nie istnieje.');
+      }
+      const orderIds = [...new Set(found.map(orderTask => orderTask.orderId))].sort((a, b) => a - b);
+      const contractIds = new Map<number, number>();
+      for (const orderId of orderIds) {
+        contractIds.set(orderId, (await this.lockOrder(manager, orderId)).contractId);
+      }
+      await manager.query(`SELECT id FROM realization_order_tasks WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [ids]);
+
+      const taskIds = found.map(orderTask => orderTask.taskId);
+      const seen = await this.loadShortages(manager, taskIds);
+      const acceptedItemIds = [...acceptances.keys()];
+      const locked = await manager.query(
+        `SELECT id FROM completion_items WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`,
+        [[...new Set([...acceptedItemIds, ...[...seen.values()].flat().map(shortage => shortage.completionItemId)])]],
+      ) as Array<{ id: number }>;
+      const lockedIds = new Set(locked.map(row => row.id));
+      if (acceptedItemIds.some(itemId => !lockedIds.has(itemId))) {
+        throw new RealizationError('NOT_FOUND', 'Pozycja kompletacji nie istnieje.');
+      }
+
+      const states = [];
+      for (const id of ids) {
+        const { orderTask, taskNumber, input } = await this.loadReadinessInput(manager, id);
+        // loadReadinessInput przekazuje braki z loadShortages, więc mają completionItemId
+        const unaccepted = (input.shortages as ShortageInfo[]).filter(shortage => !shortage.accepted);
+        states.push({ orderTask, taskNumber, input, unaccepted });
+      }
+
+      const approvedAs = new Map<number, ApproverRole | null>();
+      for (const orderId of orderIds) {
+        approvedAs.set(orderId, await this.approverRole(manager, actor, contractIds.get(orderId)!));
+      }
+      for (const { orderTask, unaccepted } of states) {
+        if (unaccepted.length > 0 ? !approvedAs.get(orderTask.orderId) : !canPlan) {
+          throw new RealizationError('FORBIDDEN', 'Nie masz uprawnień do tej akceptacji.');
+        }
+      }
+
+      const targets = await this.loadShortageTargets(manager, acceptances);
+      const openItemIds = new Set(states.flatMap(state => state.unaccepted.map(shortage => shortage.completionItemId)));
+      if (acceptedItemIds.some(itemId => !openItemIds.has(itemId))) {
+        throw new RealizationError('CONFLICT', 'Wskazana pozycja nie jest niezaakceptowanym brakiem wybranych zadań.');
+      }
+
+      const problems: Array<{ orderTaskId: number; taskNumber: string; problem: string }> = [];
+      for (const { orderTask, taskNumber, input, unaccepted } of states) {
+        let problem: string | null = null;
+        if (orderTask.status === 'REMOVED') {
+          problem = 'Zadanie usunięte ze zlecenia';
+        } else if (orderTask.status === 'PLANNED' && input.subsystemTaskStatus === 'CANCELLED') {
+          problem = 'Zadanie anulowane w logistyce nie może być dopuszczone';
+        } else if (unaccepted.length === 0 && computeReadiness(input).ready) {
+          problem = 'Zadanie jest już gotowe – akceptacja niepotrzebna';
+        } else if (unaccepted.some(shortage => !targets.has(shortage.completionItemId))) {
+          problem = 'Wskaż zadania, których dotyczy brak';
+        }
+        if (problem) {
+          problems.push({ orderTaskId: orderTask.id, taskNumber, problem });
+        }
+      }
+      if (problems.length > 0) {
+        throw new RealizationError('CONFLICT', 'Nie można zaakceptować wybranych zadań.', problems);
+      }
+
+      const materialNames = new Map(
+        states.flatMap(state => state.unaccepted.map(shortage => [shortage.completionItemId, shortage.materialName])),
+      );
+      const shortageRepository = manager.getRepository(RealizationShortage);
+      const shortageTaskRepository = manager.getRepository(RealizationShortageTask);
+      for (const completionItemId of [...acceptedItemIds].sort((a, b) => a - b)) {
+        const { substitute } = acceptances.get(completionItemId)!;
+        const shortage = await shortageRepository.save(shortageRepository.create({
+          completionItemId,
+          materialName: materialNames.get(completionItemId)!.slice(0, 300),
+          substitute,
+          acceptReason: releaseReason,
+          acceptedById: actor.id,
+        }));
+        for (const taskId of targets.get(completionItemId)!) {
+          await shortageTaskRepository.save(shortageTaskRepository.create({ shortageId: shortage.id, taskId }));
+        }
+      }
+
+      const remaining = await this.loadShortages(manager, taskIds);
+      const releasedAt = new Date();
+      const kinds = new Map<number, ReleaseKind>();
+      for (const { orderTask, input } of states) {
+        const logisticsReady = computeReadiness({ ...input, release: null, shortages: [] }).ready;
+        const hasShortage = (remaining.get(orderTask.taskId)?.length ?? 0) > 0;
+        if (orderTask.status !== 'PLANNED' || logisticsReady || !(hasShortage || canPlan)) {
+          continue;
+        }
+        orderTask.releaseKind = input.subsystemTaskStatus === null ? 'NO_LOGISTICS' : 'OVERRIDE';
+        orderTask.releaseReason = releaseReason;
+        orderTask.releasedById = actor.id;
+        orderTask.releasedAt = releasedAt;
+        await repository.save(orderTask);
+        kinds.set(orderTask.id, orderTask.releaseKind);
+      }
+
+      for (const orderId of orderIds) {
+        const inOrder = states.filter(state => state.orderTask.orderId === orderId);
+        const orderTaskIdsInOrder = inOrder.map(state => state.orderTask.id);
+        const itemIds = new Set(inOrder.flatMap(state => state.unaccepted.map(shortage => shortage.completionItemId)));
+        await recordRealizationAudit(manager, 'REALIZATION_TASKS_RELEASED', actor.id, 'realization_order', {
+          orderId,
+          orderTaskIds: orderTaskIdsInOrder,
+          kinds: Object.fromEntries(orderTaskIdsInOrder.filter(id => kinds.has(id)).map(id => [id, kinds.get(id)])),
+          reason: releaseReason,
+          missingBefore: Object.fromEntries(inOrder.map(state => [state.orderTask.id, computeReadiness(state.input).missing])),
+          shortages: [...itemIds].sort((a, b) => a - b).map(completionItemId => ({
+            completionItemId,
+            materialName: materialNames.get(completionItemId),
+            taskIds: targets.get(completionItemId),
+            substitute: acceptances.get(completionItemId)!.substitute,
+          })),
+          approvedAs: approvedAs.get(orderId),
+        });
+        emit({
+          type: 'REALIZATION_TASKS_RELEASED',
+          actorId: actor.id,
+          subject: { type: 'REALIZATION_ORDER', id: orderId },
+          payload: { orderId, orderTaskIds: orderTaskIdsInOrder },
+        });
+      }
+      return states.map(state => state.orderTask);
+    });
+  }
+
+  async confirmSupplement(orderTaskId: number, completionItemId: number, actor: RealizationActor): Promise<void> {
+    await this.bus.afterCommit(this.dataSource, async (manager, emit) => {
+      if (!(await this.isMember(PARTY_FUNCTION_KEYS.MANAGER, actor.id))
+        && !(await this.isMember(PARTY_FUNCTION_KEYS.TECHNICAL, actor.id))) {
+        throw new RealizationError('FORBIDDEN', 'Uzupełnienie potwierdza kierownik robót lub dział techniczny.');
+      }
+      const orderTask = await this.lockOrderTask(manager, orderTaskId);
+      const [item] = await manager.query(`SELECT id FROM completion_items WHERE id = $1 FOR UPDATE`, [completionItemId]) as unknown[];
+      if (!item) {
+        throw new RealizationError('NOT_FOUND', 'Pozycja kompletacji nie istnieje.');
+      }
+      if (orderTask.status === 'REMOVED') {
+        throw new RealizationError('CONFLICT', 'Zadanie usunięte ze zlecenia.');
+      }
+
+      const [row] = await manager.query(
+        `SELECT rst.id, rst.supplemented_at AS "supplementedAt", rs.substitute, rs.material_name AS "materialName"
+         FROM realization_shortages rs
+         JOIN realization_shortage_tasks rst ON rst.shortage_id = rs.id
+         WHERE rs.completion_item_id = $1 AND rst.task_id = $2
+         FOR UPDATE OF rst`,
+        [completionItemId, orderTask.taskId],
+      ) as Array<{ id: number; supplementedAt: Date | null; substitute: string | null; materialName: string }>;
+      if (!row) {
+        throw new RealizationError('CONFLICT', 'Brak nie został zaakceptowany dla tego zadania.');
+      }
+      if (row.substitute) {
+        throw new RealizationError('CONFLICT', 'Brak z zamiennikiem nie wymaga uzupełnienia.');
+      }
+      if (row.supplementedAt) {
+        throw new RealizationError('CONFLICT', 'Uzupełnienie zostało już potwierdzone.');
+      }
+
+      await manager.getRepository(RealizationShortageTask).update(row.id, {
+        supplementedById: actor.id,
+        supplementedAt: new Date(),
+      });
+      const details = { orderId: orderTask.orderId, orderTaskId: orderTask.id, completionItemId, materialName: row.materialName };
+      await recordRealizationAudit(manager, 'REALIZATION_SHORTAGE_SUPPLEMENTED', actor.id, 'realization_order_task', details);
+      emit({
+        type: 'REALIZATION_SHORTAGE_SUPPLEMENTED',
+        actorId: actor.id,
+        subject: { type: 'REALIZATION_ORDER_TASK', id: orderTask.id },
+        payload: details,
+      });
+    });
+  }
+
+  async approverRole(manager: EntityManager, actor: RealizationActor, contractId: number): Promise<ApproverRole | null> {
+    if (actor.permissions.all === true) {
+      return 'ADMIN';
+    }
+    const [contract] = await manager.query(
+      `SELECT project_manager_id AS "projectManagerId" FROM contracts WHERE id = $1`,
+      [contractId],
+    ) as Array<{ projectManagerId: number | null }>;
+    if (contract?.projectManagerId === actor.id) {
+      return 'PROJECT_MANAGER';
+    }
+    return (await this.isMember(PARTY_FUNCTION_KEYS.TECHNICAL, actor.id)) ? 'TECHNICAL' : null;
+  }
+
+  private async isMember(functionKey: string, userId: number): Promise<boolean> {
+    return (await activeMembers(functionKey)).some(user => user.id === userId);
+  }
+
+  /** Zadania wskazane dla każdego braku; pomija wpisy bez zadań lub z zadaniem spoza podsystemu. */
+  private async loadShortageTargets(
+    manager: EntityManager,
+    acceptances: Map<number, ShortageAcceptance>,
+  ): Promise<Map<number, number[]>> {
+    const targets = new Map<number, number[]>();
+    for (const [completionItemId, { taskIds }] of acceptances) {
+      const rows = await manager.query(
+        `SELECT t.id, t.subsystem_id = co.subsystem_id AND t.deleted_at IS NULL AS valid
+         FROM tasks t, completion_items ci JOIN completion_orders co ON co.id = ci.completion_order_id
+         WHERE ci.id = $1 AND t.id = ANY($2::int[])`,
+        [completionItemId, taskIds],
+      ) as Array<{ id: number; valid: boolean | null }>;
+      if (rows.length !== taskIds.length) {
+        throw new RealizationError('NOT_FOUND', 'Zadanie nie istnieje.');
+      }
+      if (taskIds.length > 0 && rows.every(row => row.valid)) {
+        targets.set(completionItemId, taskIds);
+      }
+    }
+    return targets;
   }
 
   async resolveSystemType(manager: EntityManager, taskId: number): Promise<string | null> {
