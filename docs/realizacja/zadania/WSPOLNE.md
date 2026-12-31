@@ -2,6 +2,9 @@
 
 Docelowa ścieżka tego pliku: `docs/realizacja/zadania/WSPOLNE.md`.
 
+Obowiązują tylko pliki w `docs/realizacja/`. Kopie `.kilo/plans/1798633294458-realizacja-*.md` są nieaktualne – nie czytaj ich.
+
+
 ## Zasady projektu (obowiązkowe)
 - Tylko TypeScript. Teksty w interfejsie, komunikaty błędów i dokumentacja PO POLSKU. Nazwy w kodzie po angielsku.
 - Moduł backendu: `backend/src/modules/realization/` (układ jak `modules/variable-engine` i `modules/workflow`:
@@ -72,7 +75,18 @@ export class XService {
 export const xService = new XService();
 ```
 Każdy wpis audytu dotyczący zlecenia MA w `details` pole `orderId` (liczba). Historia zlecenia (R-63) szuka po nim.
+Każdemu wpisowi audytu towarzyszy `emit` o tym samym typie (także gdy zadanie wymienia tylko audyt).
+`subject.id` musi być liczbą: dla ustawień typu użyj `subject: { type: 'REALIZATION_SETTINGS', id: 0 }` i `systemType` w `payload`.
 Odczyt bez zmian stanu nie potrzebuje transakcji ani audytu.
+
+### Walidacja wejścia
+Używaj `parseIdList`, `parseReason(value, message)` i `parseIsoDate` z `modules/realization/logic/validation.ts` (R-13a).
+Nie kopiuj prywatnych funkcji z `RealizationOrderService.ts` (mają własne komunikaty). Każde id z treści żądania ma limit `MAX_DB_INTEGER`.
+
+### Widoczność dla pracownika (D-6)
+Każdy odczyt zleceń i zadań (lista, szczegóły, harmonogram, rozliczenie, historia, raport, teren) stosuje regułę z PLAN.md
+„Widoczność dla pracownika”. Nowa trasa odczytu bez tej reguły = zadanie niewykonane.
+
 
 ### Trasy
 Jeden router: `backend/src/modules/realization/routes/realization.routes.ts`, podpięty w
@@ -117,11 +131,29 @@ const allow = (permissions: object) => (EffectivePermissionsService.forRequest a
 ```
 (liczba `../` zależy od głębokości pliku testu; plik w `backend/tests/unit/modules/realization/` ma 4 poziomy).
 
-## Komendy (PowerShell; katalog `backend/` albo `frontend/`)
-- backend: `npm run typecheck`; `npx jest tests/unit/modules/realization`; całość: `npm test`.
-- integracja: `$env:FORM_ENGINE_TEST_DATABASE_URL="postgres://user:haslo@localhost:5432/baza_testowa"; npx jest tests/integration/realization --runInBand`
-- regresja (serwer działa): `npm run test:regression -- --runTestsByPath tests/regression/<plik>`
-- frontend: `npm run build`; `npm test`; `npm run lint`.
+### Pułapki testowej bazy (`realizationTestDb.ts`)
+Tabele domenowe powstają z encji bez wartości domyślnych, `NOT NULL`, kluczy obcych i indeksów unikalnych.
+- Pominięte pole ma `NULL` (np. `active`, `is_completed`, `sequence`, `metadata`, `created_at`). Testy i serwisy podają wartości jawnie.
+- W `task_activities` i `activity_templates` nie podawaj ręcznie `id` (zderzy się z numerem nadanym przez serwis).
+- `tasks.task_number` ma limit 9 znaków, np. `Z00010126`.
+- Każdy plik testu podaje inną nazwę w `createTestDb(...)`.
+
+### Asercje błędów
+Test „→ błąd” z bazy: `await expect(...).rejects.toThrow(/nazwa_ograniczenia/)`. Zakazane `fail()` i puste `catch`.
+
+## Komendy (PowerShell, z głównego folderu repozytorium)
+- backend: `npm --prefix backend run typecheck`; `npm --prefix backend test -- tests/unit/modules/realization --runInBand`
+- integracja (zmienna i test w JEDNYM wywołaniu):
+  `$env:FORM_ENGINE_TEST_DATABASE_URL="postgresql://postgres:test@localhost:55432/grover_test"; npm --prefix backend test -- tests/integration/realization/<plik> --runInBand`
+- Bez tej zmiennej testy integracyjne są pomijane, a wynik wygląda na zielony. Gotowe tylko, gdy nowe testy mają
+  status `passed`; `skipped` oznacza zadanie niewykonane.
+- frontend: `npm --prefix frontend test -- <nazwa>`; `npm --prefix frontend run build`
+- lint (katalog roboczy `frontend`): `npx eslint <zmienione pliki>` – 0 błędów w tych plikach. Cały `npm run lint`
+  ma według przeglądu etapu 1 zastane błędy; nie poprawiaj ich.
+- Komendy zapisane w zadaniach bez `--prefix` przełóż na powyższe.
+- Testów z `tests/regression` nie uruchamiaj (wymagają serwera). Gdy zadanie każe je napisać: gotowe = plik napisany,
+  w raporcie „nieuruchomiony”. Uruchamia człowiek albo CI.
+
 
 ## Wzorce frontendu
 - Klient HTTP: `import api from './api';` (`frontend/src/services/api.ts`); dane w `response.data.data`.
@@ -136,14 +168,9 @@ const allow = (permissions: object) => (EffectivePermissionsService.forRequest a
 - Do czytania i szukania używaj narzędzi read, glob i grep zamiast terminala.
 - Zamiast && podawaj polecenia osobno.
 - Ścieżki ze spacjami bierz w cudzysłów.
-## Komendy z zadań uruchamiaj z głównego folderu:
-Komendy z zadań uruchamiaj z głównego folderu:
-"npm run typecheck" to "npm --prefix backend run typecheck",
-"npx jest <ścieżka>" to "npm --prefix backend test -- <ścieżka> --runInBand".
-- Nie uruchamiaj testow z tests/regression (wymagaja serwera).
-- Blad w fileUpload.test.ts na Windows jest znany, nie poprawiaj.
-- Wszystkie testy: npm --prefix backend test -- --testPathIgnorePatterns node_modules regression
-- W testach mocki rzutuj jako jest.Mock.
-
-- Testowa baza: postgresql://postgres:test@localhost:55432/grover_test (kontener grover-test-db).
-- Nie zgaduj hasel i nie probuj innych baz. Jesli polaczenie nie dziala, zatrzymaj sie i zapytaj.
+## Testy – uwagi
+- Błąd w `fileUpload.test.ts` na Windows jest znany, nie poprawiaj.
+- Wszystkie testy: `npm --prefix backend test -- --testPathIgnorePatterns node_modules regression`
+- W testach mocki rzutuj jako `jest.Mock`.
+- Testowa baza: `postgresql://postgres:test@localhost:55432/grover_test` (kontener `grover-test-db`).
+- Nie zgaduj haseł i nie próbuj innych baz. Jeśli połączenie nie działa, zatrzymaj się i zapytaj.
