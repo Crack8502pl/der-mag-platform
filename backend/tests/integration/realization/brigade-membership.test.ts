@@ -153,8 +153,9 @@ describePostgres('historia członkostwa w brygadach', () => {
     const added = await service.addMember(
       { brigadeId: 2, userId: 2, workDays: [1, 2], validFrom: new Date('2030-01-01') }, 9,
     );
-    // brigadeId w treści edycji jest ignorowane przez ORM (zastane zachowanie) i nie trafia do audytu
-    await service.updateMember(added.id, { id: 1, workDays: [3], brigadeId: 1 }, 9);
+    // Zmiana brygady jest odrzucana i nie zostawia wpisu w audycie
+    await expect(service.updateMember(added.id, { brigadeId: 1 }, 9)).rejects.toThrow(/Nie można zmienić brygady/);
+    await service.updateMember(added.id, { id: 1, workDays: [3] }, 9);
     await service.updateMember(added.id, { workDays: [3] }, 9);
     await service.removeMember(added.id, 9);
     await service.removeMember(added.id, 9);
