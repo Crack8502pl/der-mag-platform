@@ -42,7 +42,7 @@
   width: 100%;
   min-height: 44px;
   padding: 8px 12px;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-primary);
@@ -61,7 +61,7 @@
   justify-content: center;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
   background: var(--bg-input);
   color: var(--text-primary);
@@ -93,7 +93,7 @@
   gap: 8px;
   min-height: 44px;
   padding: 16px;
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
   background: var(--bg-input);
   color: var(--text-primary);
@@ -133,7 +133,7 @@
   align-items: center;
   padding: 4px 10px;
   border-radius: var(--radius-sm);
-  border: 1px solid var(--border-primary);
+  border: 1px solid var(--border-color);
   font-size: 13px;
   font-weight: 600;
   color: var(--text-primary);
@@ -149,7 +149,7 @@
 .realization-progress {
   height: 10px;
   border-radius: 999px;
-  background: var(--border-primary);
+  background: var(--border-color);
   overflow: hidden;
 }
 
@@ -161,7 +161,7 @@
 
 .realization-error {
   margin: 0;
-  color: #f56565;
+  color: var(--error);
   font-size: 14px;
 }
 
