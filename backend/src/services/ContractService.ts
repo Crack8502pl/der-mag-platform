@@ -4,6 +4,7 @@
 import { AppDataSource } from '../config/database';
 import { Contract, ContractStatus } from '../entities/Contract';
 import { User } from '../entities/User';
+import { RealizationOrder } from '../modules/realization/entities/RealizationOrder';
 import { In, Repository } from 'typeorm';
 
 export class ContractService {
@@ -384,6 +385,14 @@ export class ContractService {
     // Sprawdź czy kontrakt ma podsystemy
     if (contract.subsystems && contract.subsystems.length > 0) {
       throw new Error('Nie można usunąć kontraktu posiadającego podsystemy');
+    }
+
+    // Zlecenia realizacji blokują usunięcie (ON DELETE RESTRICT), nawet anulowane
+    const ordersCount = await AppDataSource.getRepository(RealizationOrder).count({
+      where: { contractId: id }
+    });
+    if (ordersCount > 0) {
+      throw new Error('Nie można usunąć kontraktu, dla którego istnieją zlecenia realizacji');
     }
 
     await this.contractRepository.remove(contract);
