@@ -3,6 +3,8 @@ import { createTestDb, describePostgres } from './realizationTestDb';
 import { RealizationOrder } from '../../../src/modules/realization/entities/RealizationOrder';
 import { RealizationOrderTask } from '../../../src/modules/realization/entities/RealizationOrderTask';
 import { RealizationTypeSetting } from '../../../src/modules/realization/entities/RealizationTypeSetting';
+import { RealizationShortage } from '../../../src/modules/realization/entities/RealizationShortage';
+import { RealizationShortageTask } from '../../../src/modules/realization/entities/RealizationShortageTask';
 
 describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
   let testDb: any;
@@ -89,6 +91,27 @@ describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
     const entityColumns = metadata.columns.map((c: any) => c.databaseName);
     for (const column of columns) {
       expect(entityColumns).toContain(column.column_name);
+    }
+  });
+
+  it.each([
+    ['RealizationShortage', RealizationShortage, 'realization_shortages'],
+    ['RealizationShortageTask', RealizationShortageTask, 'realization_shortage_tasks'],
+  ])('Sprawdza zgodność encji %s z migracjami', async (_name, entity, table) => {
+    const metadata = testDb.source.getMetadata(entity);
+    const columns = await testDb.source.query(
+      `SELECT column_name, data_type FROM information_schema.columns
+       WHERE table_schema = $1 AND table_name = $2`,
+      [testDb.schema, table]
+    );
+
+    expect(columns.map((c: any) => c.column_name).sort())
+      .toEqual(metadata.columns.map((c: any) => c.databaseName).sort());
+    for (const column of metadata.columns) {
+      if (column.type === 'timestamptz') {
+        const found = columns.find((c: any) => c.column_name === column.databaseName);
+        expect(found.data_type).toBe('timestamp with time zone');
+      }
     }
   });
 });

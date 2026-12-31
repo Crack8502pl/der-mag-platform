@@ -30,6 +30,10 @@ export * from './contracts';
 export { RealizationError } from './errors';
 export type { RealizationErrorCode } from './errors';
 
+// ─── Entities ─────────────────────────────────────────────────────────────────
+export { RealizationShortage } from './entities/RealizationShortage';
+export { RealizationShortageTask } from './entities/RealizationShortageTask';
+
 // ─── Audit ────────────────────────────────────────────────────────────────────
 export { recordRealizationAudit } from './audit';
 
