@@ -186,7 +186,7 @@ Status wybranych modułów frontendowych:
 ## 🛠 Technologie
 
 ### Backend
-- Node.js 20 LTS + TypeScript 5.x
+- Node.js 22 LTS + TypeScript 5.x
 - Express 4.x
 - TypeORM + PostgreSQL 15
 - JWT + Bcrypt

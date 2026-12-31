@@ -46,7 +46,7 @@ Grover Platform to zaawansowany system zarządzania zadaniami infrastrukturalnym
 
 ## 🛠 Technologie
 
-- **Runtime**: Node.js 20 LTS
+- **Runtime**: Node.js 22 LTS
 - **Framework**: Express 4.x
 - **Język**: TypeScript 5.x
 - **ORM**: TypeORM 0.3
