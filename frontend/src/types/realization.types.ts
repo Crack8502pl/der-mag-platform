@@ -91,6 +91,17 @@ export interface CandidateTaskView {
   taskNumber: string;
 }
 
+/** Zadanie kontraktu do dodania do zlecenia (kształt AvailableTaskView z backendu, R-17). */
+export interface AvailableTaskView {
+  taskId: number;
+  taskNumber: string;
+  title: string;
+  systemType: string | null;
+  stage: RealizationStage;
+  stageLabel: string;
+  missing: string[];
+}
+
 /** Brak materiałowy pozycji kompletacji (kształt ShortageView z backendu, R-16). */
 export interface ShortageView {
   completionItemId: number;
