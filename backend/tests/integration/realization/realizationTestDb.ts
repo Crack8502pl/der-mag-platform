@@ -17,6 +17,9 @@ import { Document } from '../../../src/entities/Document';
 import { TaskAssignment } from '../../../src/entities/TaskAssignment';
 import { TaskMetric } from '../../../src/entities/TaskMetric';
 import { Device } from '../../../src/entities/Device';
+import { CompletionOrder } from '../../../src/entities/CompletionOrder';
+import { CompletionItem } from '../../../src/entities/CompletionItem';
+import { WorkflowGeneratedBomItem } from '../../../src/entities/WorkflowGeneratedBomItem';
 import { CreateFormChecklistEngine1790971200000 } from '../../../src/migrations/20261002_create_form_checklist_engine';
 import { CreateFormHeaderFooters1793454000000 } from '../../../src/migrations/20261031_create_form_header_footers';
 import { CreateFormAuditLogs1793454000001 } from '../../../src/migrations/20261031_create_form_audit_logs';
@@ -70,7 +73,7 @@ export async function createTestDb(name: string): Promise<TestDb> {
         await runner.query(`CREATE SCHEMA "${schema}"`);
 
         // Zastane tabele domenowe tworzone z metadanych encji
-        for (const entity of [User, Role, Task, TaskType, TaskMaterial, TaskActivity, ActivityTemplate, QualityPhoto, Contract, Subsystem, SubsystemTask, Brigade, BrigadeMember, Document, TaskAssignment, TaskMetric, Device]) {
+        for (const entity of [User, Role, Task, TaskType, TaskMaterial, TaskActivity, ActivityTemplate, QualityPhoto, Contract, Subsystem, SubsystemTask, Brigade, BrigadeMember, Document, TaskAssignment, TaskMetric, Device, CompletionOrder, CompletionItem, WorkflowGeneratedBomItem]) {
           const metadata = source.getMetadata(entity);
           await runner.createTable(new Table({
             name: metadata.tableName,
@@ -90,7 +93,7 @@ export async function createTestDb(name: string): Promise<TestDb> {
         }
 
         // Atrapy tabel wymaganych przez migracje (bez tych, które powstały z encji)
-        for (const table of ['assets', 'task_generated_bom_items', 'workflow_generated_bom_items', 'photos']) {
+        for (const table of ['assets', 'task_generated_bom_items', 'photos']) {
           await runner.query(`CREATE TABLE ${table} (id INTEGER PRIMARY KEY)`);
         }
 

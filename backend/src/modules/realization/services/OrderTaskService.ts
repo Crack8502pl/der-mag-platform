@@ -8,7 +8,16 @@ import { AUXILIARY_TASK_TYPES, type RealizationActor } from '../contracts';
 import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationOrderTask } from '../entities/RealizationOrderTask';
 import { RealizationError } from '../errors';
+import type { ReadinessInput } from '../logic/readiness';
 import { parseIdList, parseReason } from '../logic/validation';
+
+export type LogisticsInput = Pick<ReadinessInput, 'subsystemTaskStatus' | 'requiresPrefabrication' | 'auxiliaryTasks'>;
+
+export type ShortageInfo = ReadinessInput['shortages'][number] & { completionItemId: number };
+
+interface ShortageRow extends ShortageInfo {
+  taskId: number;
+}
 
 interface TaskRow {
   id: number;
@@ -151,6 +160,98 @@ export class OrderTaskService {
       [taskId],
     ) as Array<{ code: string | null }>;
     return typeRow?.code ?? null;
+  }
+
+  /** wersja zbiorcza: status SubsystemTask, prefabrykacja, zadania pomocnicze */
+  async loadLogisticsInput(manager: EntityManager, taskIds: number[]): Promise<Map<number, LogisticsInput>> {
+    const rows = await manager.query(
+      `SELECT t.id, st.status AS "subsystemTaskStatus",
+              COALESCE(rts.requires_prefabrication, FALSE) AS "requiresPrefabrication"
+       FROM tasks t
+       LEFT JOIN subsystem_tasks st ON st.task_number = t.task_number
+       LEFT JOIN subsystems s ON s.id = t.subsystem_id
+       LEFT JOIN task_types tt ON tt.id = t.task_type_id
+       LEFT JOIN realization_type_settings rts ON rts.system_type = COALESCE(NULLIF(s.system_type, ''), tt.code)
+       WHERE t.id = ANY($1::int[])`,
+      [taskIds],
+    ) as Array<{ id: number; subsystemTaskStatus: string | null; requiresPrefabrication: boolean }>;
+    const result = new Map<number, LogisticsInput>(rows.map(({ id, ...input }) => [id, { ...input, auxiliaryTasks: [] }]));
+
+    const auxiliary = await manager.query(
+      `SELECT t.id, aux.task_number AS "taskNumber", aux.task_type AS "taskType", aux.status
+       FROM tasks t
+       JOIN subsystem_tasks aux ON aux.metadata->>'sourceTaskNumber' = t.task_number
+       WHERE t.id = ANY($1::int[]) AND aux.task_type = ANY($2::text[])
+       ORDER BY aux.task_number`,
+      [taskIds, [...AUXILIARY_TASK_TYPES]],
+    ) as Array<{ id: number; taskNumber: string; taskType: string; status: string }>;
+    for (const { id, ...task } of auxiliary) {
+      result.get(id)?.auxiliaryTasks.push(task);
+    }
+    return result;
+  }
+
+  /**
+   * Braki z pozycji kompletacji, klucz taskId. Brak niezaakceptowany dotyczy wszystkich zadań podsystemu,
+   * zaakceptowany – tylko zadań wskazanych przy akceptacji.
+   */
+  async loadShortages(manager: EntityManager, taskIds: number[]): Promise<Map<number, ShortageInfo[]>> {
+    const rows = await manager.query(
+      `SELECT t.id AS "taskId", ci.id AS "completionItemId",
+              COALESCE(tm.material_name, bi.item_name, 'Pozycja kompletacji ' || ci.id) AS "materialName",
+              rs.substitute, rs.id IS NOT NULL AS accepted, rst.supplemented_at IS NOT NULL AS supplemented
+       FROM tasks t
+       JOIN completion_orders co ON co.status <> 'CANCELLED'
+       JOIN completion_items ci ON ci.completion_order_id = co.id
+       LEFT JOIN task_materials tm ON tm.id = ci.task_material_id
+       LEFT JOIN workflow_generated_bom_items bi ON bi.id = ci.bom_item_id
+       LEFT JOIN realization_shortages rs ON rs.completion_item_id = ci.id
+       LEFT JOIN realization_shortage_tasks rst ON rst.shortage_id = rs.id AND rst.task_id = t.id
+       WHERE t.id = ANY($1::int[])
+         AND (ci.status = 'MISSING'
+              OR (ci.status <> 'SCANNED' AND (co.status IN ('COMPLETED', 'PARTIAL_ISSUED') OR rs.id IS NOT NULL)))
+         AND ((rs.id IS NULL AND t.subsystem_id = co.subsystem_id AND t.deleted_at IS NULL)
+              OR rst.id IS NOT NULL)
+       ORDER BY ci.id`,
+      [taskIds],
+    ) as ShortageRow[];
+
+    const result = new Map<number, ShortageInfo[]>(taskIds.map(taskId => [taskId, []]));
+    for (const { taskId, ...shortage } of rows) {
+      result.get(taskId)?.push(shortage);
+    }
+    return result;
+  }
+
+  async loadReadinessInput(
+    manager: EntityManager,
+    orderTaskId: number,
+  ): Promise<{ orderTask: RealizationOrderTask; taskNumber: string; input: ReadinessInput }> {
+    const orderTask = await manager.getRepository(RealizationOrderTask).findOne({ where: { id: orderTaskId } });
+    if (!orderTask) {
+      throw new RealizationError('NOT_FOUND', 'Zadanie zlecenia nie istnieje.');
+    }
+    const [task] = await manager.query(
+      `SELECT task_number AS "taskNumber" FROM tasks WHERE id = $1`,
+      [orderTask.taskId],
+    ) as Array<{ taskNumber: string | null }>;
+    const logistics = (await this.loadLogisticsInput(manager, [orderTask.taskId])).get(orderTask.taskId);
+    if (!task || !logistics) {
+      throw new RealizationError('NOT_FOUND', 'Zadanie nie istnieje.');
+    }
+    const shortages = (await this.loadShortages(manager, [orderTask.taskId])).get(orderTask.taskId) ?? [];
+    const { releaseKind, releaseReason } = orderTask;
+
+    return {
+      orderTask,
+      taskNumber: task.taskNumber ?? '',
+      input: {
+        ...logistics,
+        orderTaskStatus: orderTask.status,
+        release: releaseKind && releaseReason ? { kind: releaseKind, reason: releaseReason } : null,
+        shortages,
+      },
+    };
   }
 
   /** wspólne: dodaje brakujące czynności, zwraca liczbę dodanych */
