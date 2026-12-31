@@ -21,4 +21,10 @@ router.post('/order-tasks/:id/remove', checkPermission('realization', 'plan'), O
 router.post('/order-tasks/:id/sync-activities', checkPermission('realization', 'plan'), OrderTasksController.syncActivities);
 router.get('/settings/types', checkPermission('realization', 'read'), SettingsController.listTypes);
 router.put('/settings/types/:systemType', checkPermission('realization', 'settings'), SettingsController.updateType);
+router.get('/settings/activity-templates', checkPermission('realization', 'read'), SettingsController.listActivityTemplates);
+router.post('/settings/activity-templates', checkPermission('realization', 'settings'), SettingsController.createActivityTemplate);
+router.post('/settings/activity-templates/reorder', checkPermission('realization', 'settings'), SettingsController.reorderActivityTemplates);
+router.put('/settings/activity-templates/:id', checkPermission('realization', 'settings'), SettingsController.updateActivityTemplate);
+router.post('/settings/activity-templates/:id/deactivate', checkPermission('realization', 'settings'), SettingsController.deactivateActivityTemplate);
+router.get('/settings/coverage', checkPermission('realization', 'read'), SettingsController.coverage);
 export default router;
