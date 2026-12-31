@@ -165,6 +165,108 @@
   font-size: 14px;
 }
 
+.realization-order-header {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.realization-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.realization-tabs .realization-btn {
+  flex: 0 0 auto;
+}
+
+.realization-tab--active {
+  background: var(--primary-color);
+  border-color: var(--primary-color);
+  color: #fff;
+}
+
+.realization-task-card {
+  cursor: default;
+}
+
+.realization-task-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.realization-task-heading {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.realization-task-list {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.realization-missing {
+  color: var(--error);
+}
+
+.realization-warning {
+  color: var(--warning);
+}
+
+.realization-tag {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.realization-stage {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.realization-stage--neutral {
+  color: var(--text-secondary);
+}
+
+.realization-stage--ready {
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.realization-stage--active {
+  border-color: var(--info);
+  color: var(--info);
+}
+
+.realization-stage--done {
+  background: var(--success);
+  border-color: var(--success);
+  color: var(--bg-card);
+}
+
+.realization-stage--blocked {
+  border-color: var(--error);
+  color: var(--error);
+}
+
 .realization-form {
   display: flex;
   flex-direction: column;

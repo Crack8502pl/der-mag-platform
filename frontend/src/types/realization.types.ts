@@ -71,3 +71,71 @@ export interface OrderFilters {
   contractId?: number;
   status?: OrderStatus;
 }
+
+/** Etap zadania wyliczany przez backend (logic/readiness.ts). */
+export type RealizationStage = 'COMPLETION' | 'PREFABRICATION' | 'READY' | 'IN_PROGRESS' | 'DONE' | 'BLOCKED';
+
+export const STAGE_LABELS: Record<RealizationStage, string> = {
+  COMPLETION: 'Kompletacja',
+  PREFABRICATION: 'Prefabrykacja',
+  READY: 'Gotowe',
+  IN_PROGRESS: 'W realizacji',
+  DONE: 'Zrealizowane',
+  BLOCKED: 'Zablokowane',
+};
+
+export type ReleaseKind = 'NO_LOGISTICS' | 'OVERRIDE';
+
+export interface CandidateTaskView {
+  taskId: number;
+  taskNumber: string;
+}
+
+/** Brak materiałowy pozycji kompletacji (kształt ShortageView z backendu, R-16). */
+export interface ShortageView {
+  completionItemId: number;
+  materialName: string;
+  substitute: string | null;
+  accepted: boolean;
+  supplemented: boolean;
+  canSupplement: boolean;
+  /** Zadania podsystemu, których dotyczy brak; puste po akceptacji. */
+  candidateTasks: CandidateTaskView[];
+}
+
+/** Zadanie w zleceniu (kształt OrderTaskView z backendu, R-16). */
+export interface OrderTaskView {
+  orderTaskId: number;
+  taskId: number;
+  taskNumber: string;
+  title: string;
+  location: string | null;
+  systemType: string | null;
+  status: OrderTaskStatus;
+  statusLabel: string;
+  stage: RealizationStage;
+  stageLabel: string;
+  ready: boolean;
+  noLogistics: boolean;
+  missing: string[];
+  warnings: string[];
+  canRelease: boolean;
+  shortages: ShortageView[];
+  release: { kind: ReleaseKind; reason: string; releasedAt: string; releasedBy: string | null } | null;
+  activitiesTotal: number;
+  activitiesCompleted: number;
+  progressPercent: number;
+  noActivities: boolean;
+  syncError: string | null;
+}
+
+/** Odpowiedź GET /realization/orders/:id (kształt OrderDetail z backendu, R-16). */
+export interface OrderDetail {
+  order: RealizationOrder & {
+    contractNumber: string | null;
+    contractName: string | null;
+    statusLabel: string;
+  };
+  progressPercent: number;
+  tasks: OrderTaskView[];
+}

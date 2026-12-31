@@ -4,6 +4,7 @@
 import api from './api';
 import type {
   CreateOrderInput,
+  OrderDetail,
   OrderFilters,
   RealizationOrder,
   RealizationOrderListItem,
@@ -32,6 +33,14 @@ export const realizationService = {
    * Odczyt zlecenia po ID
    */
   async getOrder(id: number): Promise<RealizationOrder> {
+    const response = await api.get(`/realization/orders/${id}`);
+    return response.data.data;
+  },
+
+  /**
+   * Szczegóły zlecenia z zadaniami (etap, gotowość, braki, postęp)
+   */
+  async getOrderDetail(id: number): Promise<OrderDetail> {
     const response = await api.get(`/realization/orders/${id}`);
     return response.data.data;
   },
