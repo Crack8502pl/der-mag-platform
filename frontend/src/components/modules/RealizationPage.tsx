@@ -4,6 +4,7 @@ import { BackButton } from '../common/BackButton';
 import { ModuleIcon } from '../common/ModuleIcon';
 import { MODULE_ICONS } from '../../config/moduleIcons';
 import { usePermissions } from '../../hooks/usePermissions';
+import contractService from '../../services/contract.service';
 import { apiErrorMessage, realizationService } from '../../services/realization.service';
 import {
   ORDER_STATUSES,
@@ -101,8 +102,25 @@ export const RealizationPage: React.FC = () => {
     });
   };
 
-  const contractLabel =
-    orders.find(order => order.contractId === contractId)?.contractNumber ?? String(contractId ?? '');
+  // Numer kontraktu do filtra pobierany po id (lista zleceń może być pusta)
+  const [contractInfo, setContractInfo] = useState<{ id: number; number: string | null } | null>(null);
+  useEffect(() => {
+    if (contractId === undefined) return;
+    let cancelled = false;
+    contractService
+      .getContract(contractId)
+      .then(contract => {
+        if (!cancelled) setContractInfo({ id: contractId, number: contract.contractNumber });
+      })
+      .catch(() => {
+        if (!cancelled) setContractInfo({ id: contractId, number: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contractId]);
+
+  const contractLabel = contractInfo?.id === contractId ? (contractInfo?.number ?? '—') : '…';
 
   const renderList = () => {
     if (loading) return <p>Wczytywanie…</p>;

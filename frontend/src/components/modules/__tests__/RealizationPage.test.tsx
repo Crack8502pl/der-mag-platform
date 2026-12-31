@@ -1,12 +1,13 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RealizationPage } from '../RealizationPage';
 
-const { listOrders, createOrder, getContracts, usePermissionsMock } = vi.hoisted(() => ({
+const { listOrders, createOrder, getContracts, getContract, usePermissionsMock } = vi.hoisted(() => ({
   listOrders: vi.fn(),
   createOrder: vi.fn(),
   getContracts: vi.fn(),
+  getContract: vi.fn(),
   usePermissionsMock: vi.fn(),
 }));
 
@@ -16,7 +17,7 @@ vi.mock('../../../services/realization.service', () => ({
 }));
 
 vi.mock('../../../services/contract.service', () => ({
-  default: { getContracts },
+  default: { getContracts, getContract },
 }));
 
 vi.mock('../../../hooks/usePermissions', () => ({
@@ -65,6 +66,11 @@ describe('RealizationPage', () => {
     givePermissions([]);
     listOrders.mockResolvedValue([]);
     createOrder.mockResolvedValue({});
+    getContract.mockImplementation(async (id: number) => ({
+      id,
+      contractNumber: id === 7 ? 'K-2026/07' : 'K-2025/99',
+      customName: 'Kontrakt testowy',
+    }));
     getContracts.mockResolvedValue({
       data: [
         { id: 7, contractNumber: 'K-2026/07', customName: 'Osiedle Północ' },
@@ -123,6 +129,59 @@ describe('RealizationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Utwórz zlecenie' }));
 
     expect(await screen.findByText('Tytuł musi mieć co najmniej 3 znaki.')).toBeInTheDocument();
+    expect(createOrder).not.toHaveBeenCalled();
+  });
+
+  it('filtr kontraktu pokazuje numer kontraktu, nie jego identyfikator, także przy pustej liście', async () => {
+    renderPage('/realization?contractId=7');
+
+    expect(await screen.findByText('Brak zleceń realizacji.')).toBeInTheDocument();
+    expect(getContract).toHaveBeenCalledWith(7);
+    expect(screen.getByText('Kontrakt: K-2026/07')).toBeInTheDocument();
+    expect(screen.queryByText(/Kontrakt: 7$/)).not.toBeInTheDocument();
+  });
+
+  it('w trakcie ładowania filtr nie pokazuje identyfikatora technicznego', async () => {
+    getContract.mockReturnValue(new Promise(() => {}));
+    renderPage('/realization?contractId=7');
+
+    expect(await screen.findByText('Kontrakt: …')).toBeInTheDocument();
+    expect(screen.queryByText('Kontrakt: 7')).not.toBeInTheDocument();
+  });
+
+  it('okno nowego zlecenia: wyszukuje kontrakty po stronie serwera z limitem i frazą', async () => {
+    givePermissions(['realization.plan']);
+    renderPage();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nowe zlecenie' }));
+    fireEvent.change(screen.getByLabelText('Szukaj kontraktu'), { target: { value: 'K-2025' } });
+
+    await waitFor(() => expect(getContracts).toHaveBeenCalledWith({ search: 'K-2025', limit: 20 }));
+  });
+
+  it('okno nowego zlecenia: kontrakt z adresu spoza pierwszej strony jest dociągany i można zapisać zlecenie', async () => {
+    givePermissions(['realization.plan']);
+    renderPage('/realization?contractId=99');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nowe zlecenie' }));
+    await screen.findByRole('option', { name: /K-2025\/99/ });
+    fireEvent.change(screen.getByLabelText('Tytuł'), { target: { value: 'Montaż' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Utwórz zlecenie' }));
+
+    await waitFor(() => expect(createOrder).toHaveBeenCalledWith(expect.objectContaining({ contractId: 99 })));
+    expect(getContract).toHaveBeenCalledWith(99);
+  });
+
+  it('okno nowego zlecenia: gdy kontraktu z adresu nie ma na liście, zapis jest zablokowany', async () => {
+    givePermissions(['realization.plan']);
+    getContract.mockRejectedValue(new Error('404'));
+    renderPage('/realization?contractId=99');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Nowe zlecenie' }));
+    fireEvent.change(screen.getByLabelText('Tytuł'), { target: { value: 'Montaż' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Utwórz zlecenie' }));
+
+    expect(await screen.findByText('Wybrany kontrakt nie jest na liście. Wybierz kontrakt ponownie.')).toBeInTheDocument();
     expect(createOrder).not.toHaveBeenCalled();
   });
 });

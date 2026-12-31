@@ -9,6 +9,8 @@ import type { CreateOrderInput } from '../../types/realization.types';
 import './Realization.css';
 
 const MIN_TITLE_LENGTH = 3;
+const CONTRACT_PAGE_SIZE = 20;
+const SEARCH_DEBOUNCE_MS = 250;
 
 interface CreateOrderDialogProps {
   initialContractId?: number;
@@ -23,7 +25,10 @@ interface FormErrors {
 }
 
 export const CreateOrderDialog: React.FC<CreateOrderDialogProps> = ({ initialContractId, onClose, onCreated }) => {
-  const [contracts, setContracts] = useState<Contract[]>([]);
+  // Wyniki wyszukiwania po stronie serwera (pierwsza strona)
+  const [results, setResults] = useState<Contract[]>([]);
+  // Kontrakt wybrany lub przekazany w adresie; dociągany przez getContract, nawet gdy nie ma go w wynikach
+  const [selectedContract, setSelectedContract] = useState<Contract | null>(null);
   const [contractsError, setContractsError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [contractId, setContractId] = useState(initialContractId !== undefined ? String(initialContractId) : '');
@@ -35,41 +40,66 @@ export const CreateOrderDialog: React.FC<CreateOrderDialogProps> = ({ initialCon
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  // Kontrakt z adresu: dociągnięcie po id (nie zależy od pierwszej strony listy)
   useEffect(() => {
+    if (initialContractId === undefined) return;
     let cancelled = false;
     contractService
-      .getContracts()
-      .then(response => {
-        if (!cancelled) setContracts(response.data);
+      .getContract(initialContractId)
+      .then(contract => {
+        if (!cancelled) setSelectedContract(contract);
       })
       .catch(() => {
-        if (!cancelled) setContractsError('Nie udało się wczytać listy kontraktów.');
+        if (!cancelled) setContractsError('Nie udało się wczytać kontraktu wskazanego w adresie. Wybierz kontrakt z listy.');
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [initialContractId]);
 
-  const visibleContracts = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    if (!query) return contracts;
-    return contracts.filter(
-      contract =>
-        contract.contractNumber.toLowerCase().includes(query) || contract.customName.toLowerCase().includes(query),
-    );
-  }, [contracts, search]);
+  // Wyszukiwanie po stronie serwera z opóźnieniem (także pusta fraza = pierwsza strona)
+  useEffect(() => {
+    let cancelled = false;
+    const query = search.trim();
+    const timer = setTimeout(() => {
+      contractService
+        .getContracts({ search: query || undefined, limit: CONTRACT_PAGE_SIZE })
+        .then(response => {
+          if (!cancelled) {
+            setResults(response.data);
+            setContractsError(null);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setContractsError('Nie udało się wczytać listy kontraktów.');
+        });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [search]);
 
-  // Wybrany kontrakt zawsze na liście, nawet gdy nie pasuje do wyszukiwania
-  const selectedContract = contracts.find(contract => String(contract.id) === contractId);
-  const contractOptions =
-    selectedContract && !visibleContracts.includes(selectedContract)
-      ? [selectedContract, ...visibleContracts]
-      : visibleContracts;
+  // Opcje: wynik wyszukiwania plus wybrany kontrakt, nawet gdy nie pasuje do frazy
+  const contractOptions = useMemo(() => {
+    if (selectedContract && !results.some(contract => contract.id === selectedContract.id)) {
+      return [selectedContract, ...results];
+    }
+    return results;
+  }, [results, selectedContract]);
+
+  const handleContractChange = (value: string) => {
+    setContractId(value);
+    setSelectedContract(contractOptions.find(contract => String(contract.id) === value) ?? null);
+  };
 
   const validate = (): FormErrors => {
     const found: FormErrors = {};
     if (!contractId) {
       found.contract = 'Wybierz kontrakt.';
+    } else if (!contractOptions.some(contract => String(contract.id) === contractId)) {
+      // Zapis zablokowany: wybrany kontrakt nie jest na liście, więc użytkownik go nie widzi
+      found.contract = 'Wybrany kontrakt nie jest na liście. Wybierz kontrakt ponownie.';
     }
     if (title.trim().length < MIN_TITLE_LENGTH) {
       found.title = 'Tytuł musi mieć co najmniej 3 znaki.';
@@ -128,7 +158,7 @@ export const CreateOrderDialog: React.FC<CreateOrderDialogProps> = ({ initialCon
             <select
               id="realization-contract"
               value={contractId}
-              onChange={event => setContractId(event.target.value)}
+              onChange={event => handleContractChange(event.target.value)}
             >
               <option value="">Wybierz kontrakt</option>
               {contractOptions.map(contract => (
