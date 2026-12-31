@@ -28,6 +28,7 @@ import { CreateRealizationOrders1798632000000 } from '../../../src/migrations/20
 import { CreateRealizationSchedule1798632000001 } from '../../../src/migrations/20261230_create_realization_schedule';
 import { CreateRealizationShortages1798632000004 } from '../../../src/migrations/20261230_create_realization_shortages';
 import { CreateRealizationExtraWorkDays1798632000005 } from '../../../src/migrations/20261231_create_realization_extra_work_days';
+import { AddRealizationLateReportPermission1798632000006 } from '../../../src/migrations/20261231_add_realization_late_report_permission';
 
 export const databaseUrl = process.env.FORM_ENGINE_TEST_DATABASE_URL;
 export const describePostgres = databaseUrl ? describe : describe.skip;
@@ -38,6 +39,7 @@ export const REALIZATION_MIGRATIONS: MigrationInterface[] = [
   new CreateRealizationSchedule1798632000001(),
   new CreateRealizationShortages1798632000004(),
   new CreateRealizationExtraWorkDays1798632000005(),
+  new AddRealizationLateReportPermission1798632000006(),
 ];
 
 export interface TestDb {

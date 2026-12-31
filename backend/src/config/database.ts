@@ -159,6 +159,7 @@ import { CreateRealizationOrders1798632000000 } from '../migrations/20261230_cre
 import { CreateRealizationSchedule1798632000001 } from '../migrations/20261230_create_realization_schedule';
 import { CreateRealizationShortages1798632000004 } from '../migrations/20261230_create_realization_shortages';
 import { CreateRealizationExtraWorkDays1798632000005 } from '../migrations/20261231_create_realization_extra_work_days';
+import { AddRealizationLateReportPermission1798632000006 } from '../migrations/20261231_add_realization_late_report_permission';
 import { AddRailwayReferenceData1796040000000 } from '../migrations/20261130_add_railway_reference_data';
 
 export const AppDataSource = new DataSource({
@@ -348,6 +349,7 @@ export const AppDataSource = new DataSource({
     CreateRealizationSchedule1798632000001,
     CreateRealizationShortages1798632000004,
     CreateRealizationExtraWorkDays1798632000005,
+    AddRealizationLateReportPermission1798632000006,
     AddRailwayReferenceData1796040000000,
   ],
 });

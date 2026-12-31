@@ -29,7 +29,7 @@ router.put('/schedule/:id', checkPermission('realization', 'plan'), ScheduleCont
 router.post('/schedule/:id/delete', checkPermission('realization', 'plan'), ScheduleController.remove);
 router.get('/orders/:id/extra-days', checkPermission('realization', 'read'), ExtraWorkDayController.listForOrder);
 router.post('/orders/:id/extra-days', checkPermission('realization', 'plan'), ExtraWorkDayController.add);
-router.get('/extra-days/late', checkPermission('realization', 'report'), ExtraWorkDayController.lateReport);
+router.get('/extra-days/late', checkPermission('realization', 'lateReport'), ExtraWorkDayController.lateReport);
 router.post('/extra-days/:id/remove', checkPermission('realization', 'plan'), ExtraWorkDayController.remove);
 router.get('/settings/types', checkPermission('realization', 'read'), SettingsController.listTypes);
 router.put('/settings/types/:systemType', checkPermission('realization', 'settings'), SettingsController.updateType);

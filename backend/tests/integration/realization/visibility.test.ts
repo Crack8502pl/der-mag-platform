@@ -17,7 +17,7 @@ import { BrigadeAccessService } from '../../../src/modules/realization/services/
 const PLANNER = 1;
 const WORKER = 2;
 const permissions: Record<number, object> = {
-  [PLANNER]: { realization: { read: true, plan: true, execute: true, report: true } },
+  [PLANNER]: { realization: { read: true, plan: true, execute: true, report: true, lateReport: true } },
   [WORKER]: { realization: { read: true, execute: true } },
 };
 
@@ -274,7 +274,7 @@ describePostgres('Widoczność dla pracownika (R-27b, D-6)', () => {
     await get('/schedule/brigades').expect(403);
     expect((await get(late, PLANNER).expect(200)).body.data.events).toHaveLength(1);
 
-    permissions[WORKER] = { realization: { read: true, execute: true, report: true } };
+    permissions[WORKER] = { realization: { read: true, execute: true, lateReport: true } };
     try {
       expect((await get(late).expect(200)).body.data).toEqual({ events: [], counts: [] });
     } finally {

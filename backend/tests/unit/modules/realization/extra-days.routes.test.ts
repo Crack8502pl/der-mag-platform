@@ -36,6 +36,7 @@ describe('trasy dodatkowych dni pracy', () => {
     ['post', '/api/realization/extra-days/7/remove', { realization: { read: true } }],
     ['get', '/api/realization/orders/5/extra-days', {}],
     ['get', '/api/realization/extra-days/late', planner],
+    ['get', '/api/realization/extra-days/late', { realization: { read: true, plan: true, report: true } }],
   ] as const)('%s %s bez uprawnienia zwraca 403', async (method, url, permissions) => {
     allow(permissions);
 
@@ -60,19 +61,19 @@ describe('trasy dodatkowych dni pracy', () => {
   });
 
   it('lista zlecenia i raport po terminie przekazują parametry', async () => {
-    allow({ realization: { read: true, report: true } });
+    allow({ realization: { read: true, lateReport: true } });
     service.listForOrder.mockResolvedValue([]);
     service.lateReport.mockResolvedValue({ events: [], counts: [] });
 
     await request(app).get('/api/realization/orders/5/extra-days').expect(200);
     await request(app).get('/api/realization/extra-days/late?from=2027-01-01&to=2027-01-31').expect(200);
 
-    expect(service.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions: { realization: { read: true, report: true } } });
+    expect(service.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions: { realization: { read: true, lateReport: true } } });
     expect(service.lateReport).toHaveBeenCalledWith({ from: '2027-01-01', to: '2027-01-31' });
   });
 
   it('D-6: pracownik z ograniczeniem brygadowym nie widzi raportu, a lista dostaje aktora', async () => {
-    const permissions = { realization: { read: true, execute: true, report: true } };
+    const permissions = { realization: { read: true, execute: true, lateReport: true } };
     allow(permissions);
     service.listForOrder.mockResolvedValue([]);
 

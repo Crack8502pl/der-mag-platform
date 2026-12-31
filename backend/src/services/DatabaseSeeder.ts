@@ -47,7 +47,7 @@ export class DatabaseSeeder {
           tasks: { read: true, create: true, update: true, assign: true },
           completion: { read: true, decideContinue: true },
           prefabrication: { read: true },
-          realization: { read: true, report: true },
+          realization: { read: true, report: true, lateReport: true },
           network: { read: true, createPool: true, updatePool: true, allocate: true, viewMatrix: true },
           bom: { read: true, create: true, update: true },
           devices: { read: true, create: true, update: true },
