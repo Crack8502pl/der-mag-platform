@@ -2,7 +2,7 @@
 // Controller for brigades endpoints
 
 import { Request, Response } from 'express';
-import { BrigadeService } from '../services/BrigadeService';
+import { BrigadeService, BrigadeMemberValidationError } from '../services/BrigadeService';
 import { AppDataSource } from '../config/database';
 import { User } from '../entities/User';
 
@@ -286,6 +286,13 @@ export class BrigadeController {
         data: member,
       });
     } catch (error: any) {
+      if (error instanceof BrigadeMemberValidationError) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+        });
+        return;
+      }
       console.error('Error updating brigade member:', error);
       res.status(500).json({
         success: false,

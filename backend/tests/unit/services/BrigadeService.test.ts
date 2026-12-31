@@ -1,5 +1,5 @@
 // tests/unit/services/BrigadeService.test.ts
-import { BrigadeService } from '../../../src/services/BrigadeService';
+import { BrigadeService, BrigadeMemberValidationError } from '../../../src/services/BrigadeService';
 import { AppDataSource } from '../../../src/config/database';
 import { Brigade } from '../../../src/entities/Brigade';
 import { BrigadeMember } from '../../../src/entities/BrigadeMember';
@@ -329,6 +329,54 @@ describe('BrigadeService', () => {
       );
       // Verify it does check by userId
       expect(mockQb.where).toHaveBeenCalledWith('member.userId = :userId', { userId: 5 });
+    });
+  });
+
+  describe('updateMember', () => {
+    const existing = () => ({
+      id: 10,
+      userId: 5,
+      brigadeId: 1,
+      active: true,
+      workDays: [1, 2, 3, 4, 5],
+      validFrom: '2020-01-01',
+      validTo: null,
+    });
+
+    it('odrzuca zmianę brigadeId czytelnym błędem i niczego nie zapisuje', async () => {
+      mockMemberRepository.findOne.mockResolvedValue(existing());
+
+      await expect(service.updateMember(10, { brigadeId: 2 } as any, 7)).rejects.toThrow(
+        'Nie można zmienić brygady członkostwa'
+      );
+      await expect(service.updateMember(10, { brigadeId: 2 } as any, 7)).rejects.toBeInstanceOf(
+        BrigadeMemberValidationError
+      );
+      expect(mockMemberRepository.save).not.toHaveBeenCalled();
+      expect(mockQuery).not.toHaveBeenCalled();
+    });
+
+    it('odrzuca zmianę userId czytelnym błędem i niczego nie zapisuje', async () => {
+      mockMemberRepository.findOne.mockResolvedValue(existing());
+
+      await expect(service.updateMember(10, { userId: 9 } as any, 7)).rejects.toThrow(
+        'Nie można zmienić użytkownika członkostwa'
+      );
+      expect(mockMemberRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('zwykła edycja (aktywność) działa, a identyczne brigadeId/userId nie blokuje', async () => {
+      mockMemberRepository.findOne.mockResolvedValue(existing());
+
+      await service.updateMember(10, { active: false, brigadeId: 1, userId: 5 } as any, 7);
+
+      expect(mockMemberRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ active: false })
+      );
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO audit_logs'),
+        ['BRIGADE_MEMBER_UPDATED', 7, expect.any(String)]
+      );
     });
   });
 

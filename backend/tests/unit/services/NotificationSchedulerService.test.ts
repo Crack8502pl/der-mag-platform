@@ -1,23 +1,30 @@
 import { NotificationSchedulerService } from '../../../src/services/NotificationSchedulerService';
 import { AppDataSource } from '../../../src/config/database';
+import { BrigadeService } from '../../../src/services/BrigadeService';
+import EmailQueueService from '../../../src/services/EmailQueueService';
 
 jest.mock('../../../src/config/database', () => ({
   AppDataSource: {
     getRepository: jest.fn(),
   },
 }));
+jest.mock('../../../src/services/BrigadeService', () => {
+  const actual = jest.requireActual('../../../src/services/BrigadeService');
+  return { ...actual, BrigadeService: jest.fn() };
+});
 jest.mock('../../../src/services/StockNotificationService', () => ({
   __esModule: true,
   default: jest.fn().mockImplementation(() => ({})),
 }));
 jest.mock('../../../src/services/EmailQueueService', () => ({
   __esModule: true,
-  default: jest.fn().mockImplementation(() => ({})),
+  default: { addToQueue: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock('../../../src/services/ContractNotificationService', () => ({
   __esModule: true,
   default: jest.fn().mockImplementation(() => ({})),
 }));
+
 
 describe('NotificationSchedulerService', () => {
   let service: NotificationSchedulerService;
@@ -158,6 +165,62 @@ describe('NotificationSchedulerService', () => {
       expect(mockTaskRepository.createQueryBuilder).toHaveBeenCalledWith('task');
       expect(mockQueryBuilder.where).toHaveBeenCalledWith('task.completedAt >= :monthStart', { monthStart });
       expect(mockQueryBuilder.andWhere).toHaveBeenCalledWith('task.status = :status', { status: 'completed' });
+    });
+  });
+
+  describe('sendDailyBrigadeReport', () => {
+    it('obejmuje wszystkie aktywne brygady, a nie tylko pierwszą stronę (20 rekordów)', async () => {
+      const allBrigades = Array.from({ length: 250 }, (_, index) => ({
+        id: index + 1,
+        name: `Brygada ${index + 1}`,
+        code: `B${index + 1}`,
+        members: [],
+      }));
+      // Imituje getBrigades: domyślny limit 20, strony zgodnie z filtrami
+      const mockGetBrigades = jest.fn(async (filters?: { page?: number; limit?: number }) => {
+        const page = filters?.page || 1;
+        const limit = filters?.limit || 20;
+        return {
+          brigades: allBrigades.slice((page - 1) * limit, page * limit),
+          total: allBrigades.length,
+        };
+      });
+      (BrigadeService as unknown as jest.Mock).mockImplementation(() => ({ getBrigades: mockGetBrigades }));
+
+      const serviceTaskQueryBuilder = {
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getCount: jest.fn().mockResolvedValue(0),
+      };
+      (AppDataSource.getRepository as jest.Mock).mockImplementation((entity: any) => {
+        const name = typeof entity === 'function' ? entity.name : String(entity);
+        if (name === 'ServiceTask') return { createQueryBuilder: jest.fn().mockReturnValue(serviceTaskQueryBuilder) };
+        if (name === 'Task') return mockTaskRepository;
+        if (name === 'Contract') return mockContractRepository;
+        return { count: jest.fn(), createQueryBuilder: jest.fn() };
+      });
+      service = new NotificationSchedulerService();
+      jest.spyOn(service as any, 'getEmailsByRoles').mockResolvedValue(['koordynator@example.pl']);
+
+      await service.sendDailyBrigadeReport();
+
+      expect(mockGetBrigades).toHaveBeenCalledTimes(3);
+      expect(mockGetBrigades).toHaveBeenCalledWith({ active: true, page: 1, limit: 100 });
+      expect(mockGetBrigades).toHaveBeenCalledWith({ active: true, page: 3, limit: 100 });
+      expect(EmailQueueService.addToQueue).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'koordynator@example.pl',
+          context: expect.objectContaining({
+            totalBrigades: 250,
+            brigades: expect.arrayContaining([
+              expect.objectContaining({ brigadeName: 'Brygada 21' }),
+              expect.objectContaining({ brigadeName: 'Brygada 250' }),
+            ]),
+          }),
+        })
+      );
+      const [[mail]] = (EmailQueueService.addToQueue as jest.Mock).mock.calls;
+      expect(mail.context.brigades).toHaveLength(250);
     });
   });
 });

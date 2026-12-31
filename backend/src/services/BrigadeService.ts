@@ -25,6 +25,15 @@ const snapshot = (member: BrigadeMember): BrigadeMemberSnapshot => ({
   userId: member.userId,
 });
 
+/** Błąd wejścia (np. próba zmiany brygady lub użytkownika członkostwa) – mapowany na 400. */
+export class BrigadeMemberValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeMemberValidationError';
+    Object.setPrototypeOf(this, BrigadeMemberValidationError.prototype);
+  }
+}
+
 export class BrigadeService {
   private brigadeRepository = AppDataSource.getRepository(Brigade);
   private memberRepository = AppDataSource.getRepository(BrigadeMember);
@@ -246,13 +255,24 @@ export class BrigadeService {
     actorId: number
   ): Promise<BrigadeMember | null> {
     // Id i relacje z treści żądania są ignorowane (audyt musi dotyczyć zapisanego wiersza)
-    const { id: _id, brigade, user, ...fields } = data;
+    const { id: _id, brigade, user, brigadeId, userId, ...fields } = data;
 
     return AppDataSource.transaction(async (manager) => {
       const repository = manager.getRepository(BrigadeMember);
       const locked = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       if (!locked) {
         throw new Error('Członek brygady nie znaleziony');
+      }
+      // Członkostwo jest przypisane do brygady i użytkownika – zmiana wymaga usunięcia i dodania na nowo
+      if (brigadeId !== undefined && Number(brigadeId) !== locked.brigadeId) {
+        throw new BrigadeMemberValidationError(
+          'Nie można zmienić brygady członkostwa. Usuń członka i dodaj go ponownie do wybranej brygady.'
+        );
+      }
+      if (userId !== undefined && Number(userId) !== locked.userId) {
+        throw new BrigadeMemberValidationError(
+          'Nie można zmienić użytkownika członkostwa. Usuń członka i dodaj ponownie właściwego użytkownika.'
+        );
       }
       const previous = snapshot(locked);
 

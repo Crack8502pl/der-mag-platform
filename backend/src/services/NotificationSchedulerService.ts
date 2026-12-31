@@ -21,6 +21,8 @@ import { WarehouseStockService } from './WarehouseStockService';
 import { EmailTemplate } from '../types/EmailTypes';
 import { emailConfig } from '../config/email';
 
+const BRIGADE_REPORT_PAGE_SIZE = 100;
+
 export class NotificationSchedulerService {
   private scheduleRepository = AppDataSource.getRepository(NotificationSchedule);
   private userRepository = AppDataSource.getRepository(User);
@@ -126,6 +128,29 @@ export class NotificationSchedulerService {
   }
 
   /**
+   * Pobiera wszystkie aktywne brygady, strona po stronie (getBrigades zwraca domyślnie 20 rekordów)
+   */
+  private async getAllActiveBrigades(brigadeService: BrigadeService): Promise<Brigade[]> {
+    const brigades: Brigade[] = [];
+    let page = 1;
+    let total = Infinity;
+
+    while (brigades.length < total) {
+      const result = await brigadeService.getBrigades({
+        active: true,
+        page,
+        limit: BRIGADE_REPORT_PAGE_SIZE,
+      });
+      total = result.total;
+      if (result.brigades.length === 0) break;
+      brigades.push(...result.brigades);
+      page++;
+    }
+
+    return brigades;
+  }
+
+  /**
    * Dzienny raport brygad
    */
   async sendDailyBrigadeReport(): Promise<void> {
@@ -133,7 +158,7 @@ export class NotificationSchedulerService {
       console.log('📊 Generowanie dziennego raportu brygad...');
       
       const brigadeService = new BrigadeService();
-      const { brigades } = await brigadeService.getBrigades({ active: true });
+      const brigades = await this.getAllActiveBrigades(brigadeService);
       const now = new Date();
       const reportDay = warsawDay(now);
       const reportDate = now.toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' });

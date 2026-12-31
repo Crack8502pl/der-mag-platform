@@ -21,6 +21,16 @@ const DAYS_OF_WEEK = [
   { value: 7, label: 'Niedz' },
 ];
 
+const warsawFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Europe/Warsaw',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+
+/** Dzisiejsza data kalendarzowa w strefie Europe/Warsaw w formacie YYYY-MM-DD. */
+const todayInWarsaw = (at: Date = new Date()): string => warsawFormatter.format(at);
+
 export const BrigadeMembersModal: React.FC<BrigadeMembersModalProps> = ({ brigade, onClose }) => {
   const [members, setMembers] = useState<BrigadeMember[]>([]);
   const [users, setUsers] = useState<AvailableWorker[]>([]);
@@ -33,7 +43,7 @@ export const BrigadeMembersModal: React.FC<BrigadeMembersModalProps> = ({ brigad
   const [newMember, setNewMember] = useState<AddMemberDto>({
     userId: 0,
     workDays: [1, 2, 3, 4, 5], // Mon-Fri default
-    validFrom: new Date().toISOString().split('T')[0],
+    validFrom: todayInWarsaw(),
     validTo: undefined,
     active: true,
   });
@@ -80,7 +90,7 @@ export const BrigadeMembersModal: React.FC<BrigadeMembersModalProps> = ({ brigad
       setNewMember({
         userId: 0,
         workDays: [1, 2, 3, 4, 5],
-        validFrom: new Date().toISOString().split('T')[0],
+        validFrom: todayInWarsaw(),
         validTo: undefined,
         active: true,
       });
