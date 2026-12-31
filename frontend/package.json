@@ -21,7 +21,7 @@
     "@dnd-kit/core": "^6.3.1",
     "@dnd-kit/utilities": "^3.2.2",
     "@hookform/resolvers": "^5.9.1",
-    "axios": "^1.16.1",
+    "axios": "^1.23.0",
     "html2canvas": "^1.4.1",
     "html5-qrcode": "^2.3.8",
     "jspdf": "^4.2.1",
@@ -31,7 +31,7 @@
     "react-dom": "^19.2.6",
     "react-hook-form": "^7.89.0",
     "react-leaflet": "^5.0.0",
-    "react-router-dom": "^7.18.2",
+    "react-router-dom": "^7.18.8",
     "zod": "^4.3.6",
     "zustand": "^5.0.9"
   },
@@ -49,10 +49,10 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.4.24",
     "globals": "^16.5.0",
-    "jsdom": "^25.0.0",
+    "jsdom": "^27.4.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.57.0",
-    "vite": "^6.4.2",
+    "vite": "^6.4.6",
     "vitest": "^4.1.11"
   }
 }
