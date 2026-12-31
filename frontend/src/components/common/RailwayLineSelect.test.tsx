@@ -68,7 +68,7 @@ describe('RailwayLineSelect', () => {
       await vi.advanceTimersByTimeAsync(350);
     });
 
-    expect(screen.getByRole('button', { name: /1 — WARSZAWA ZACHODNIA - KATOWICE/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^1\s*—\s*WARSZAWA ZACHODNIA - KATOWICE/ })).toBeTruthy();
     expect(screen.getAllByText('E 65').length).toBeGreaterThan(0);
     expect(screen.getByText('Nieaktywna')).toBeTruthy();
     expect(railwayService.searchLines).toHaveBeenCalledWith(undefined, { active: 'all', corridor: undefined });

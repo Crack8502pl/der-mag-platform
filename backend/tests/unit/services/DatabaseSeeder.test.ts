@@ -18,6 +18,11 @@ jest.mock('bcrypt', () => ({
   hash: jest.fn(),
 }));
 
+// Dane kolejowe mają własny seed; tutaj nie są testowane.
+jest.mock('../../../src/seeds/RailwayReferenceDataSeed', () => ({
+  RailwayReferenceDataSeed: { seed: jest.fn().mockResolvedValue(undefined) },
+}));
+
 describe('DatabaseSeeder', () => {
   let mockRoleRepository: any;
   let mockUserRepository: any;
