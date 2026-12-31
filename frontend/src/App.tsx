@@ -43,6 +43,7 @@ import { PhotosPage } from './components/modules/PhotosPage';
 import { NotificationsPage } from './components/modules/NotificationsPage';
 import { RealizationPage } from './components/modules/RealizationPage';
 import { RealizationOrderPage } from './components/realization/RealizationOrderPage';
+import { RealizationSettingsPage } from './components/realization/RealizationSettingsPage';
 import { SettingsPage } from './components/modules/SettingsPage';
 import { ContractListPage } from './components/contracts/ContractListPage';
 import { ContractDetailPage } from './components/contracts/ContractDetailPage';
@@ -355,6 +356,16 @@ function App() {
             <ProtectedRoute>
               <RoleBasedRoute requiredPermission={{ module: 'realization', action: 'read' }}>
                 <RealizationOrderPage />
+              </RoleBasedRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/realization/settings"
+          element={
+            <ProtectedRoute>
+              <RoleBasedRoute requiredPermission={{ module: 'realization', action: 'read' }}>
+                <RealizationSettingsPage />
               </RoleBasedRoute>
             </ProtectedRoute>
           }

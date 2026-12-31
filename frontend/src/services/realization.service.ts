@@ -3,12 +3,17 @@
 
 import api from './api';
 import type {
+  ActivityTemplateInput,
+  ActivityTemplateView,
   AvailableTaskView,
+  CoverageRow,
   CreateOrderInput,
   OrderDetail,
   OrderFilters,
   RealizationOrder,
   RealizationOrderListItem,
+  TypeSettingInput,
+  TypeSettingView,
 } from '../types/realization.types';
 
 const DEFAULT_ERROR_MESSAGE = 'Nie udało się wykonać operacji.';
@@ -120,6 +125,72 @@ export const realizationService = {
    */
   async cancelOrder(id: number, reason: string): Promise<RealizationOrder> {
     const response = await api.post(`/realization/orders/${id}/cancel`, { reason });
+    return response.data.data;
+  },
+
+  /**
+   * Ustawienia typów systemów (przełączniki i odległość GPS)
+   */
+  async listTypeSettings(): Promise<TypeSettingView[]> {
+    const response = await api.get('/realization/settings/types');
+    return response.data.data;
+  },
+
+  /**
+   * Zmiana ustawień typu systemu
+   */
+  async updateTypeSetting(systemType: string, input: TypeSettingInput): Promise<TypeSettingView> {
+    const response = await api.put(`/realization/settings/types/${encodeURIComponent(systemType)}`, input);
+    return response.data.data;
+  },
+
+  /**
+   * Raport pokrycia: typy zadań z liczbą aktywnych czynności
+   */
+  async getCoverage(): Promise<CoverageRow[]> {
+    const response = await api.get('/realization/settings/coverage');
+    return response.data.data;
+  },
+
+  /**
+   * Szablony czynności typu zadania (domyślnie tylko aktywne)
+   */
+  async listActivityTemplates(taskTypeId: number, includeInactive = false): Promise<ActivityTemplateView[]> {
+    const response = await api.get('/realization/settings/activity-templates', {
+      params: { taskTypeId, includeInactive: String(includeInactive) },
+    });
+    return response.data.data;
+  },
+
+  /**
+   * Dodanie szablonu czynności do typu zadania
+   */
+  async createActivityTemplate(taskTypeId: number, input: ActivityTemplateInput): Promise<ActivityTemplateView> {
+    const response = await api.post('/realization/settings/activity-templates', { ...input, taskTypeId });
+    return response.data.data;
+  },
+
+  /**
+   * Zmiana szablonu czynności
+   */
+  async updateActivityTemplate(id: number, input: ActivityTemplateInput): Promise<ActivityTemplateView> {
+    const response = await api.put(`/realization/settings/activity-templates/${id}`, input);
+    return response.data.data;
+  },
+
+  /**
+   * Wyłączenie szablonu czynności (bez usuwania)
+   */
+  async deactivateActivityTemplate(id: number): Promise<ActivityTemplateView> {
+    const response = await api.post(`/realization/settings/activity-templates/${id}/deactivate`);
+    return response.data.data;
+  },
+
+  /**
+   * Zmiana kolejności: ids to wszystkie aktywne szablony typu w nowej kolejności
+   */
+  async reorderActivityTemplates(taskTypeId: number, ids: number[]): Promise<ActivityTemplateView[]> {
+    const response = await api.post('/realization/settings/activity-templates/reorder', { taskTypeId, ids });
     return response.data.data;
   },
 };

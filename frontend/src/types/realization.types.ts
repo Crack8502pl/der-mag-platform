@@ -140,6 +140,55 @@ export interface OrderTaskView {
   syncError: string | null;
 }
 
+/** Ustawienia typu systemu (kształt TypeSettingView z backendu, R-20). */
+export interface TypeSettingView {
+  systemType: string;
+  name: string;
+  requiresPrefabrication: boolean;
+  linearObject: boolean;
+  gpsToleranceM: number | null;
+  excluded: boolean;
+  updatedAt: string;
+}
+
+/** Dane zapisu ustawień typu (PUT /realization/settings/types/:systemType, R-20). */
+export interface TypeSettingInput {
+  requiresPrefabrication: boolean;
+  linearObject: boolean;
+  gpsToleranceM: number | null;
+  excluded: boolean;
+}
+
+/** Szablon czynności (kształt ActivityTemplateView z backendu, R-21). */
+export interface ActivityTemplateView {
+  id: number;
+  taskTypeId: number;
+  name: string;
+  description: string | null;
+  sequence: number;
+  requiresPhoto: boolean;
+  minPhotos: number;
+  isMandatory: boolean;
+  active: boolean;
+}
+
+/** Dane zapisu szablonu czynności (R-21). */
+export interface ActivityTemplateInput {
+  name: string;
+  description: string | null;
+  requiresPhoto: boolean;
+  minPhotos: number;
+  isMandatory: boolean;
+}
+
+/** Wiersz pokrycia typów zadań (kształt CoverageRow z backendu, R-21). */
+export interface CoverageRow {
+  taskTypeId: number;
+  code: string;
+  name: string;
+  activeTemplates: number;
+}
+
 /** Odpowiedź GET /realization/orders/:id (kształt OrderDetail z backendu, R-16). */
 export interface OrderDetail {
   order: RealizationOrder & {

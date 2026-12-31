@@ -356,6 +356,37 @@
   padding: 0 4px;
 }
 
+.realization-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.realization-section-heading {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.realization-settings-card {
+  cursor: default;
+}
+
+.realization-template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.realization-template-card {
+  cursor: default;
+}
+
 @media (max-width: 600px) {
   .realization-list {
     grid-template-columns: 1fr;
@@ -371,6 +402,10 @@
   .realization-toolbar .realization-btn,
   .realization-form-actions .realization-btn {
     width: 100%;
+  }
+
+  .realization-action-row .realization-btn {
+    flex: 1 1 140px;
   }
 
   .realization-dialog {
