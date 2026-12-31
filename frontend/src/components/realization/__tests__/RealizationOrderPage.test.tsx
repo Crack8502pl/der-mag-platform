@@ -114,3 +114,32 @@ describe('RealizationOrderPage – odświeżenie po akcji', () => {
     expect(screen.getByText('Dodano 2 czynności')).toBeInTheDocument();
   });
 });
+
+describe('RealizationOrderPage – ukryte zakładki', () => {
+  it('pokazuje tylko zakładki włączone flagami', async () => {
+    service.getOrderDetail.mockResolvedValue(detail);
+    renderPage();
+
+    const tabs = await screen.findAllByRole('tab');
+    expect(tabs.map(tab => tab.textContent)).toEqual(['Zadania', 'Harmonogram']);
+  });
+
+  it.each(['settlement', 'acceptance', 'history', 'report'])(
+    'adres ?tab=%s pokazuje zakładkę Zadania',
+    async tab => {
+      service.getOrderDetail.mockResolvedValue(detail);
+      render(
+        <MemoryRouter initialEntries={[`/realization/orders/1?tab=${tab}`]}>
+          <Routes>
+            <Route path="/realization/orders/:id" element={<RealizationOrderPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      expect(await screen.findByRole('tab', { name: 'Zadania', selected: true })).toBeInTheDocument();
+      expect(screen.getByText('Uzupełnij czynności')).toBeInTheDocument();
+      expect(screen.queryByText('Ta część będzie dostępna wkrótce.')).not.toBeInTheDocument();
+    },
+  );
+});
+

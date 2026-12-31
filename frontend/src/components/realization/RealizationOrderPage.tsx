@@ -8,10 +8,11 @@ import {
 } from '../../types/realization.types';
 import { OrderTasksTab } from './OrderTasksTab';
 import { ScheduleTab } from './ScheduleTab';
+import { isOrderTabVisible } from '../../config/realizationFeatures';
 import './Realization.css';
 import '../modules/ModulePage.css';
 
-const TABS = [
+const ALL_TABS = [
   { key: 'tasks', label: 'Zadania' },
   { key: 'schedule', label: 'Harmonogram' },
   { key: 'settlement', label: 'Rozliczenie' },
@@ -20,7 +21,10 @@ const TABS = [
   { key: 'report', label: 'Raport' },
 ] as const;
 
-type TabKey = (typeof TABS)[number]['key'];
+type TabKey = (typeof ALL_TABS)[number]['key'];
+
+// Zakładki widoczne wg REALIZATION_FEATURES.orderTabs
+const TABS = ALL_TABS.filter(tab => isOrderTabVisible(tab.key));
 
 const DEFAULT_TAB: TabKey = 'tasks';
 
@@ -34,6 +38,7 @@ export const RealizationOrderPage: React.FC = () => {
   const orderId = id && /^\d+$/.test(id) ? Number(id) : undefined;
 
   const tabParam = searchParams.get('tab');
+  // Ukryta zakładka w adresie (?tab=) wraca do domyślnej
   const activeTab: TabKey = TABS.find(tab => tab.key === tabParam)?.key ?? DEFAULT_TAB;
 
   const [reloadToken, setReloadToken] = useState(0);

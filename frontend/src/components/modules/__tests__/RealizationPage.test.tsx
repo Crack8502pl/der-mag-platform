@@ -184,4 +184,14 @@ describe('RealizationPage', () => {
     expect(await screen.findByText('Wybrany kontrakt nie jest na liście. Wybierz kontrakt ponownie.')).toBeInTheDocument();
     expect(createOrder).not.toHaveBeenCalled();
   });
+
+  it('ukryte skróty „Moje zadania” i „Do odbioru” nie są pokazywane, nawet z uprawnieniem execute', async () => {
+    givePermissions(['realization.execute', 'realization.settings']);
+    renderPage();
+
+    await screen.findByText('Brak zleceń realizacji.');
+    expect(screen.queryByRole('link', { name: 'Moje zadania' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Do odbioru' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ustawienia' })).toBeInTheDocument();
+  });
 });

@@ -14,6 +14,7 @@ import {
   type RealizationOrderListItem,
 } from '../../types/realization.types';
 import { CreateOrderDialog } from '../realization/CreateOrderDialog';
+import { isShortcutVisible } from '../../config/realizationFeatures';
 import '../realization/Realization.css';
 import './ModulePage.css';
 
@@ -151,14 +152,16 @@ export const RealizationPage: React.FC = () => {
 
       <div className="module-content card">
         <nav className="realization-shortcuts" aria-label="Skróty realizacji">
-          {hasPermission('realization', 'execute') && (
+          {hasPermission('realization', 'execute') && isShortcutVisible('field') && (
             <Link className="realization-btn" to="/realization/field">
               Moje zadania
             </Link>
           )}
-          <Link className="realization-btn" to="/realization/acceptance">
-            Do odbioru
-          </Link>
+          {isShortcutVisible('acceptance') && (
+            <Link className="realization-btn" to="/realization/acceptance">
+              Do odbioru
+            </Link>
+          )}
           {hasPermission('realization', 'lateReport') && (
             <Link className="realization-btn" to="/realization/late-extra-days">
               Dodania po terminie
