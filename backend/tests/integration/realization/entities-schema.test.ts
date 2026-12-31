@@ -5,6 +5,7 @@ import { RealizationOrderTask } from '../../../src/modules/realization/entities/
 import { RealizationTypeSetting } from '../../../src/modules/realization/entities/RealizationTypeSetting';
 import { RealizationShortage } from '../../../src/modules/realization/entities/RealizationShortage';
 import { RealizationShortageTask } from '../../../src/modules/realization/entities/RealizationShortageTask';
+import { RealizationScheduleEntry } from '../../../src/modules/realization/entities/RealizationScheduleEntry';
 
 describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
   let testDb: any;
@@ -97,6 +98,7 @@ describePostgres('Sprawdzenie zgodności schematów encji z migracjami', () => {
   it.each([
     ['RealizationShortage', RealizationShortage, 'realization_shortages'],
     ['RealizationShortageTask', RealizationShortageTask, 'realization_shortage_tasks'],
+    ['RealizationScheduleEntry', RealizationScheduleEntry, 'realization_schedule_entries'],
   ])('Sprawdza zgodność encji %s z migracjami', async (_name, entity, table) => {
     const metadata = testDb.source.getMetadata(entity);
     const columns = await testDb.source.query(

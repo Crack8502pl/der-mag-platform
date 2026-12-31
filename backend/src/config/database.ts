@@ -116,6 +116,7 @@ import { FormHeaderFooter } from '../entities/FormHeaderFooter';
 import { RealizationOrder } from '../modules/realization/entities/RealizationOrder';
 import { RealizationOrderTask } from '../modules/realization/entities/RealizationOrderTask';
 import { RealizationTypeSetting } from '../modules/realization/entities/RealizationTypeSetting';
+import { RealizationScheduleEntry } from '../modules/realization/entities/RealizationScheduleEntry';
 import { RealizationShortage } from '../modules/realization/entities/RealizationShortage';
 import { RealizationShortageTask } from '../modules/realization/entities/RealizationShortageTask';
 // Migrations
@@ -311,6 +312,7 @@ export const AppDataSource = new DataSource({
     RealizationOrder,
     RealizationOrderTask,
     RealizationTypeSetting,
+    RealizationScheduleEntry,
     RealizationShortage,
     RealizationShortageTask,
   ],

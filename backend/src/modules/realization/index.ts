@@ -31,6 +31,7 @@ export { RealizationError } from './errors';
 export type { RealizationErrorCode } from './errors';
 
 // ─── Entities ─────────────────────────────────────────────────────────────────
+export { RealizationScheduleEntry } from './entities/RealizationScheduleEntry';
 export { RealizationShortage } from './entities/RealizationShortage';
 export { RealizationShortageTask } from './entities/RealizationShortageTask';
 
