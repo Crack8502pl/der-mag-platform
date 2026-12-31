@@ -18,6 +18,7 @@ import { DeviceInstallationWorkflowService } from '../services/DeviceInstallatio
 import { ForbiddenError } from '../utils/AppError';
 import { FormHeaderFooterService, FormBrandingInput } from '../services/FormHeaderFooterService';
 import { FormInstancePdfService } from '../services/FormInstancePdfService';
+import { warsawDay } from '../utils/warsawDay';
 
 const statusByCode: Record<FormDomainErrorCode, number> = {
   TEMPLATE_NOT_FOUND: 404, VERSION_NOT_FOUND: 404, INSTANCE_NOT_FOUND: 404,
@@ -101,8 +102,8 @@ export function scopeFormInstances(query: SelectQueryBuilder<FormInstance>, req:
     instance.createdById = :actorId OR instance.assignedUserId = :actorId OR
     EXISTS (SELECT 1 FROM brigade_members member
       WHERE member.brigade_id = instance.assigned_team_id AND member.user_id = :actorId
-        AND member.active = TRUE AND member.valid_from <= CURRENT_DATE
-        AND (member.valid_to IS NULL OR member.valid_to >= CURRENT_DATE))
+        AND member.active = TRUE AND member.valid_from <= :membershipDay
+        AND (member.valid_to IS NULL OR member.valid_to >= :membershipDay))
     OR EXISTS (
       SELECT 1 FROM workflow_step_runs workflow_run
       JOIN workflow_instances workflow_instance ON workflow_instance.id = workflow_run.instance_id
@@ -122,7 +123,7 @@ export function scopeFormInstances(query: SelectQueryBuilder<FormInstance>, req:
           ))
         )
     )
-  )`, { actorId: req.userId });
+  )`, { actorId: req.userId, membershipDay: warsawDay() });
 }
 
 export class FormsController {

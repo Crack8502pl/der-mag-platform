@@ -3,7 +3,7 @@
 // Contract detail page
 
 import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { BackButton } from '../common/BackButton';
 import { ContractStatusBadge } from './ContractStatusBadge';
 import { ModuleIcon } from '../common/ModuleIcon';
@@ -53,6 +53,8 @@ export const ContractDetailPage: React.FC = () => {
     typeof hasPermission === 'function' ? hasPermission('tasks', 'create') : false;
   const canCreateCompletion =
     typeof hasPermission === 'function' ? hasPermission('completion', 'update') : false;
+  const canReadRealization =
+    typeof hasPermission === 'function' ? hasPermission('realization', 'read') : false;
 
   useEffect(() => {
     loadContract();
@@ -199,6 +201,11 @@ export const ContractDetailPage: React.FC = () => {
               <button className="btn btn-primary" onClick={() => setShipmentWizardContract(contract)}>
                 📦 Kreator wysyłki
               </button>
+            )}
+            {canReadRealization && (
+              <Link className="btn btn-secondary" to={`/realization?contractId=${contract.id}`}>
+                🛠️ Realizacja
+              </Link>
             )}
           </div>
         </div>

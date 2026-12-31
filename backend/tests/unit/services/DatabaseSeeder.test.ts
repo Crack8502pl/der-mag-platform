@@ -172,7 +172,7 @@ describe('DatabaseSeeder', () => {
       delete process.env.ADMIN_EMAIL;
     });
 
-    it('should seed function groups idempotently without members or permissions', async () => {
+    it('should seed function groups idempotently with realization permissions', async () => {
       const groupsByKey = new Map<string, any>();
       const functionGroupRepository = {
         create: jest.fn((data) => data),
@@ -190,11 +190,14 @@ describe('DatabaseSeeder', () => {
       await DatabaseSeeder.seed();
       await DatabaseSeeder.seed();
 
-      expect(functionGroupRepository.save).toHaveBeenCalledTimes(3);
+      expect(functionGroupRepository.save).toHaveBeenCalledTimes(5);
+      const realization = { realization: { read: true, verifyTime: true } };
       expect([...groupsByKey.values()]).toEqual([
         { key: 'PROCESS_BUILDERS', name: 'Budowniczowie procesów', permissions: {}, active: true },
         { key: 'PROCESS_AUDITORS', name: 'Audytorzy procesów', permissions: {}, active: true },
-        { key: 'TECHNICAL_REVIEW', name: 'Dział techniczny', permissions: {}, active: true },
+        { key: 'TECHNICAL_REVIEW', name: 'Dział techniczny', permissions: realization, active: true },
+        { key: 'REALIZATION_QA', name: 'Kontrola jakości realizacji (QA)', permissions: realization, active: true },
+        { key: 'SITE_MANAGERS', name: 'Kierownicy robót', permissions: realization, active: true },
       ]);
     });
 

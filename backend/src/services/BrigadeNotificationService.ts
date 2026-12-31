@@ -1,12 +1,14 @@
 // src/services/BrigadeNotificationService.ts
 // Service for brigade-related notifications
 
+import { IsNull, LessThanOrEqual, MoreThanOrEqual } from 'typeorm';
 import { AppDataSource } from '../config/database';
 import { Brigade } from '../entities/Brigade';
 import { BrigadeMember } from '../entities/BrigadeMember';
 import { ServiceTask } from '../entities/ServiceTask';
 import { User } from '../entities/User';
 import EmailQueueService from './EmailQueueService';
+import { warsawDay } from '../utils/warsawDay';
 import { EmailTemplate } from '../types/EmailTypes';
 
 export class BrigadeNotificationService {
@@ -19,8 +21,14 @@ export class BrigadeNotificationService {
    * Get brigade members with their email addresses
    */
   private async getMembersWithEmails(brigadeId: number): Promise<BrigadeMember[]> {
+    // Tylko członkostwo obowiązujące dziś
+    const today = warsawDay() as unknown as Date;
+    const current = { brigadeId, active: true, validFrom: LessThanOrEqual(today) };
     return await this.memberRepository.find({
-      where: { brigadeId, active: true },
+      where: [
+        { ...current, validTo: IsNull() },
+        { ...current, validTo: MoreThanOrEqual(today) },
+      ],
       relations: ['user', 'brigade'],
     });
   }

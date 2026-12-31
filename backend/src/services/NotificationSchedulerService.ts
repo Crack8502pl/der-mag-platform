@@ -14,11 +14,14 @@ import EmailQueueService from './EmailQueueService';
 import ContractNotificationService from './ContractNotificationService';
 import StockNotificationService from './StockNotificationService';
 import SlackWebhookService from './SlackWebhookService';
-import { BrigadeService } from './BrigadeService';
+import { BrigadeService, isoDay } from './BrigadeService';
+import { warsawDay } from '../utils/warsawDay';
 import { ContractService } from './ContractService';
 import { WarehouseStockService } from './WarehouseStockService';
 import { EmailTemplate } from '../types/EmailTypes';
 import { emailConfig } from '../config/email';
+
+const BRIGADE_REPORT_PAGE_SIZE = 100;
 
 export class NotificationSchedulerService {
   private scheduleRepository = AppDataSource.getRepository(NotificationSchedule);
@@ -125,6 +128,29 @@ export class NotificationSchedulerService {
   }
 
   /**
+   * Pobiera wszystkie aktywne brygady, strona po stronie (getBrigades zwraca domyślnie 20 rekordów)
+   */
+  private async getAllActiveBrigades(brigadeService: BrigadeService): Promise<Brigade[]> {
+    const brigades: Brigade[] = [];
+    let page = 1;
+    let total = Infinity;
+
+    while (brigades.length < total) {
+      const result = await brigadeService.getBrigades({
+        active: true,
+        page,
+        limit: BRIGADE_REPORT_PAGE_SIZE,
+      });
+      total = result.total;
+      if (result.brigades.length === 0) break;
+      brigades.push(...result.brigades);
+      page++;
+    }
+
+    return brigades;
+  }
+
+  /**
    * Dzienny raport brygad
    */
   async sendDailyBrigadeReport(): Promise<void> {
@@ -132,11 +158,16 @@ export class NotificationSchedulerService {
       console.log('📊 Generowanie dziennego raportu brygad...');
       
       const brigadeService = new BrigadeService();
-      const { brigades } = await brigadeService.getBrigades({ active: true });
+      const brigades = await this.getAllActiveBrigades(brigadeService);
+      const now = new Date();
+      const reportDay = warsawDay(now);
+      const reportDate = now.toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' });
 
       const reportData = await Promise.all(
         brigades.map(async (brigade) => {
-          const activeMemberCount = brigade.members?.filter(m => m.active).length || 0;
+          const activeMemberCount = brigade.members?.filter(m =>
+            m.active && isoDay(m.validFrom) <= reportDay && (!m.validTo || isoDay(m.validTo) >= reportDay)
+          ).length || 0;
           
           // Pobierz zadania serwisowe brygady
           const tasks = await this.serviceTaskRepository
@@ -168,10 +199,10 @@ export class NotificationSchedulerService {
       for (const email of coordinators) {
         await EmailQueueService.addToQueue({
           to: email,
-          subject: `📊 Dzienny raport brygad - ${new Date().toLocaleDateString('pl-PL')}`,
+          subject: `📊 Dzienny raport brygad - ${reportDate}`,
           template: EmailTemplate.REPORT_DAILY_BRIGADES,
           context: {
-            date: new Date().toLocaleDateString('pl-PL'),
+            date: reportDate,
             brigades: reportData,
             totalBrigades: brigades.length,
             totalTasks: reportData.reduce((sum, b) => sum + b.activeTasks, 0),

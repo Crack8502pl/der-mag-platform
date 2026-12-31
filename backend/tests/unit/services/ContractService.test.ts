@@ -437,6 +437,18 @@ describe('ContractService', () => {
 
       await expect(contractService.deleteContract(99)).rejects.toThrow('Kontrakt nie znaleziony');
     });
+
+    it('should throw a Polish message when contract has realization orders', async () => {
+      const contract = { id: 1, contractNumber: 'R0000001_A', subsystems: [] };
+      mockContractRepository.findOne.mockResolvedValue(contract);
+      mockContractRepository.count.mockResolvedValue(2);
+
+      await expect(contractService.deleteContract(1)).rejects.toThrow(
+        'Nie można usunąć kontraktu, dla którego istnieją zlecenia realizacji'
+      );
+      expect(mockContractRepository.count).toHaveBeenCalledWith({ where: { contractId: 1 } });
+      expect(mockContractRepository.remove).not.toHaveBeenCalled();
+    });
   });
 
   describe('getStats', () => {

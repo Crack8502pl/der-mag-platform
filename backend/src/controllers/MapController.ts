@@ -7,6 +7,7 @@ import { Task } from '../entities/Task';
 import { ServiceTask } from '../entities/ServiceTask';
 import { Asset } from '../entities/Asset';
 import { serverLogger } from '../utils/logger';
+import { warsawDay } from '../utils/warsawDay';
 
 export class MapController {
   static async getMarkers(req: Request, res: Response): Promise<void> {
@@ -38,7 +39,12 @@ export class MapController {
           .andWhere('st.deletedAt IS NULL');
         if (!canViewAll) {
           stQb = stQb.innerJoin('brigades', 'b', 'b.id = st.brigadeId')
-            .innerJoin('brigade_members', 'bm', 'bm.brigadeId = b.id AND bm.userId = :userId AND bm.active = true', { userId });
+            .innerJoin(
+              'brigade_members',
+              'bm',
+              'bm.brigadeId = b.id AND bm.userId = :userId AND bm.active = true AND bm.validFrom <= :today AND (bm.validTo IS NULL OR bm.validTo >= :today)',
+              { userId, today: warsawDay() }
+            );
         }
         serviceTasks = await stQb.getMany();
       } catch (err) {

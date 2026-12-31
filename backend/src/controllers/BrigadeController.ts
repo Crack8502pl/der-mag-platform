@@ -2,7 +2,12 @@
 // Controller for brigades endpoints
 
 import { Request, Response } from 'express';
-import { BrigadeService } from '../services/BrigadeService';
+import {
+  BrigadeService,
+  BrigadeMemberValidationError,
+  BrigadeHasScheduleEntriesError,
+  BrigadeHasMemberHistoryError,
+} from '../services/BrigadeService';
 import { AppDataSource } from '../config/database';
 import { User } from '../entities/User';
 
@@ -186,6 +191,13 @@ export class BrigadeController {
         message: 'Brygada usunięta pomyślnie',
       });
     } catch (error: any) {
+      if (error instanceof BrigadeHasScheduleEntriesError || error instanceof BrigadeHasMemberHistoryError) {
+        res.status(409).json({
+          success: false,
+          message: error.message,
+        });
+        return;
+      }
       console.error('Error deleting brigade:', error);
       res.status(500).json({
         success: false,
@@ -218,7 +230,7 @@ export class BrigadeController {
         validFrom: new Date(validFrom),
         validTo: validTo ? new Date(validTo) : undefined,
         active,
-      });
+      }, req.userId as number);
 
       res.status(201).json({
         success: true,
@@ -278,7 +290,7 @@ export class BrigadeController {
         data.validTo = new Date(data.validTo);
       }
 
-      const member = await this.brigadeService.updateMember(Number(memberId), data);
+      const member = await this.brigadeService.updateMember(Number(memberId), data, req.userId as number);
 
       res.json({
         success: true,
@@ -286,6 +298,13 @@ export class BrigadeController {
         data: member,
       });
     } catch (error: any) {
+      if (error instanceof BrigadeMemberValidationError) {
+        res.status(400).json({
+          success: false,
+          message: error.message,
+        });
+        return;
+      }
       console.error('Error updating brigade member:', error);
       res.status(500).json({
         success: false,
@@ -301,7 +320,7 @@ export class BrigadeController {
   removeMember = async (req: Request, res: Response): Promise<void> => {
     try {
       const { memberId } = req.params;
-      await this.brigadeService.removeMember(Number(memberId));
+      await this.brigadeService.removeMember(Number(memberId), req.userId as number);
 
       res.json({
         success: true,

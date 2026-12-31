@@ -5,11 +5,59 @@ import { AppDataSource } from '../config/database';
 import { Brigade } from '../entities/Brigade';
 import { BrigadeMember } from '../entities/BrigadeMember';
 import { User } from '../entities/User';
+import { IsNull, MoreThanOrEqual } from 'typeorm';
+import { previousDay, warsawDay } from '../utils/warsawDay';
+import { BrigadeMemberSnapshot, recordBrigadeMemberAudit } from './brigadeAudit';
+import { RealizationScheduleEntry } from '../modules/realization/entities/RealizationScheduleEntry';
+
+// Zapisana data członkostwa w formacie YYYY-MM-DD (z bazy przychodzi jako tekst)
+export const isoDay = (value: Date | string): string =>
+  value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
+
+const isNotEnded = (member: BrigadeMember): boolean =>
+  !member.validTo || isoDay(member.validTo) >= warsawDay();
+
+const snapshot = (member: BrigadeMember): BrigadeMemberSnapshot => ({
+  validFrom: isoDay(member.validFrom),
+  validTo: member.validTo ? isoDay(member.validTo) : null,
+  active: member.active,
+  workDays: member.workDays,
+  brigadeId: member.brigadeId,
+  userId: member.userId,
+});
+
+/** Błąd wejścia (np. próba zmiany brygady lub użytkownika członkostwa) – mapowany na 400. */
+export class BrigadeMemberValidationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeMemberValidationError';
+    Object.setPrototypeOf(this, BrigadeMemberValidationError.prototype);
+  }
+}
+
+/** Brygada ma wpisy harmonogramu – usunięcie zablokowane (mapowane na 409). */
+export class BrigadeHasScheduleEntriesError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeHasScheduleEntriesError';
+    Object.setPrototypeOf(this, BrigadeHasScheduleEntriesError.prototype);
+  }
+}
+
+/** Brygada ma historię członków – usunięcie zablokowane (mapowane na 409). */
+export class BrigadeHasMemberHistoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeHasMemberHistoryError';
+    Object.setPrototypeOf(this, BrigadeHasMemberHistoryError.prototype);
+  }
+}
 
 export class BrigadeService {
   private brigadeRepository = AppDataSource.getRepository(Brigade);
   private memberRepository = AppDataSource.getRepository(BrigadeMember);
   private userRepository = AppDataSource.getRepository(User);
+  private scheduleRepository = AppDataSource.getRepository(RealizationScheduleEntry);
 
   /**
    * Create a new brigade
@@ -43,10 +91,13 @@ export class BrigadeService {
    * Get brigade by ID
    */
   async getBrigadeById(id: number): Promise<Brigade | null> {
-    return await this.brigadeRepository.findOne({
+    const brigade = await this.brigadeRepository.findOne({
       where: { id },
       relations: ['members', 'members.user'],
     });
+    // Tylko do odczytu: nie zapisuj tej encji, bo TypeORM odpiąłby pominiętych członków
+    if (brigade?.members) brigade.members = brigade.members.filter(isNotEnded);
+    return brigade;
   }
 
   /**
@@ -70,7 +121,12 @@ export class BrigadeService {
 
     const queryBuilder = this.brigadeRepository
       .createQueryBuilder('brigade')
-      .leftJoinAndSelect('brigade.members', 'members')
+      .leftJoinAndSelect(
+        'brigade.members',
+        'members',
+        'members.validTo IS NULL OR members.validTo >= :today',
+        { today: warsawDay() }
+      )
       .leftJoinAndSelect('members.user', 'user');
 
     if (filters?.active !== undefined) {
@@ -96,7 +152,8 @@ export class BrigadeService {
     id: number,
     data: Partial<Brigade>
   ): Promise<Brigade | null> {
-    const brigade = await this.getBrigadeById(id);
+    // Bez relacji: zapis encji z przefiltrowanymi członkami odpiąłby zakończonych
+    const brigade = await this.brigadeRepository.findOne({ where: { id } });
     if (!brigade) {
       throw new Error('Brygada nie znaleziona');
     }
@@ -111,8 +168,11 @@ export class BrigadeService {
       }
     }
 
-    Object.assign(brigade, data);
-    return await this.brigadeRepository.save(brigade);
+    // Relacje z treści żądania są ignorowane
+    const { members, serviceTasks, tasks, ...fields } = data;
+    Object.assign(brigade, fields);
+    await this.brigadeRepository.save(brigade);
+    return this.getBrigadeById(id);
   }
 
   /**
@@ -122,6 +182,18 @@ export class BrigadeService {
     const brigade = await this.getBrigadeById(id);
     if (!brigade) {
       throw new Error('Brygada nie znaleziona');
+    }
+
+    // Liczone osobno: getBrigadeById pomija zakończone członkostwa
+    if (await this.memberRepository.count({ where: { brigadeId: id } })) {
+      throw new BrigadeHasMemberHistoryError('Brygada ma historię członków. Oznacz ją jako nieaktywną.');
+    }
+
+    // Liczone bez filtra: wpisy usunięte (deleted_at) też blokują usunięcie brygady
+    if (await this.scheduleRepository.count({ where: { brigadeId: id } })) {
+      throw new BrigadeHasScheduleEntriesError(
+        'Brygada ma wpisy w harmonogramie. Oznacz ją jako nieaktywną.'
+      );
     }
 
     await this.brigadeRepository.remove(brigade);
@@ -137,7 +209,7 @@ export class BrigadeService {
     validFrom: Date;
     validTo?: Date;
     active?: boolean;
-  }): Promise<BrigadeMember> {
+  }, actorId: number): Promise<BrigadeMember> {
     // Validate brigade exists
     const brigade = await this.getBrigadeById(data.brigadeId);
     if (!brigade) {
@@ -178,16 +250,21 @@ export class BrigadeService {
       );
     }
 
-    const member = this.memberRepository.create({
-      brigadeId: data.brigadeId,
-      userId: data.userId,
-      workDays: data.workDays,
-      validFrom: data.validFrom,
-      validTo: data.validTo,
-      active: data.active !== undefined ? data.active : true,
+    const savedMember = await AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      const saved = await repository.save(repository.create({
+        brigadeId: data.brigadeId,
+        userId: data.userId,
+        workDays: data.workDays,
+        validFrom: data.validFrom,
+        validTo: data.validTo,
+        active: data.active !== undefined ? data.active : true,
+      }));
+      // Odczyt po zapisie: audyt dostaje wartości takie, jak w bazie
+      const stored = await repository.findOne({ where: { id: saved.id } });
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_ADDED', actorId, saved.id, null, snapshot(stored!));
+      return saved;
     });
-
-    const savedMember = await this.memberRepository.save(member);
 
     // NOWE: Powiadom nowego członka jeśli brygada ma zadania
     const BrigadeNotificationService = (await import('./BrigadeNotificationService')).default;
@@ -201,43 +278,76 @@ export class BrigadeService {
    */
   async updateMember(
     id: number,
-    data: Partial<BrigadeMember>
+    data: Partial<BrigadeMember>,
+    actorId: number
   ): Promise<BrigadeMember | null> {
-    const member = await this.memberRepository.findOne({
-      where: { id },
-      relations: ['brigade', 'user'],
+    // Id i relacje z treści żądania są ignorowane (audyt musi dotyczyć zapisanego wiersza)
+    const { id: _id, brigade, user, brigadeId, userId, ...fields } = data;
+
+    return AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      const locked = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!locked) {
+        throw new Error('Członek brygady nie znaleziony');
+      }
+      // Członkostwo jest przypisane do brygady i użytkownika – zmiana wymaga usunięcia i dodania na nowo
+      if (brigadeId !== undefined && Number(brigadeId) !== locked.brigadeId) {
+        throw new BrigadeMemberValidationError(
+          'Nie można zmienić brygady członkostwa. Usuń członka i dodaj go ponownie do wybranej brygady.'
+        );
+      }
+      if (userId !== undefined && Number(userId) !== locked.userId) {
+        throw new BrigadeMemberValidationError(
+          'Nie można zmienić użytkownika członkostwa. Usuń członka i dodaj ponownie właściwego użytkownika.'
+        );
+      }
+      const previous = snapshot(locked);
+
+      const member = await repository.findOne({ where: { id }, relations: ['brigade', 'user'] });
+      Object.assign(member!, fields);
+      const saved = await repository.save(member!);
+
+      const stored = await repository.findOne({ where: { id } });
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_UPDATED', actorId, id, previous, snapshot(stored!));
+      return saved;
     });
-
-    if (!member) {
-      throw new Error('Członek brygady nie znaleziony');
-    }
-
-    Object.assign(member, data);
-    return await this.memberRepository.save(member);
   }
 
   /**
    * Remove member from brigade
    */
-  async removeMember(id: number): Promise<void> {
-    const member = await this.memberRepository.findOne({ 
-      where: { id },
-      relations: ['brigade', 'brigade.serviceTasks']
+  async removeMember(id: number, actorId: number): Promise<void> {
+    const ended = await AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      // Blokada wiersza: dwa równoległe usunięcia nie mogą zakończyć go dwa razy
+      if (!await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })) {
+        throw new Error('Członek brygady nie znaleziony');
+      }
+      const member = (await repository.findOne({
+        where: { id },
+        relations: ['brigade', 'brigade.serviceTasks'],
+      }))!;
+
+      // Historia zostaje: zamiast kasować kończymy członkostwo wczorajszą datą
+      const yesterday = previousDay(warsawDay());
+      if (member.validTo && isoDay(member.validTo) <= yesterday) return null;
+
+      const previous = snapshot(member);
+      member.validTo = yesterday as unknown as Date;
+      await repository.save(member);
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_ENDED', actorId, id, previous, snapshot(member));
+
+      return {
+        userId: member.userId,
+        brigadeId: member.brigadeId,
+        tasksCount: member.brigade?.serviceTasks?.length || 0,
+      };
     });
-    if (!member) {
-      throw new Error('Członek brygady nie znaleziony');
-    }
 
-    const tasksCount = member.brigade?.serviceTasks?.length || 0;
-    const userId = member.userId;
-    const brigadeId = member.brigadeId;
-
-    await this.memberRepository.remove(member);
-
-    // NOWE: Powiadom usuniętego członka
-    if (userId && tasksCount > 0) {
+    // NOWE: Powiadom usuniętego członka (po zatwierdzeniu transakcji)
+    if (ended && ended.userId && ended.tasksCount > 0) {
       const BrigadeNotificationService = (await import('./BrigadeNotificationService')).default;
-      await BrigadeNotificationService.notifyMemberRemoved(brigadeId, userId, tasksCount);
+      await BrigadeNotificationService.notifyMemberRemoved(ended.brigadeId, ended.userId, ended.tasksCount);
     }
   }
 
@@ -252,7 +362,8 @@ export class BrigadeService {
       .createQueryBuilder('member')
       .leftJoinAndSelect('member.user', 'user')
       .leftJoinAndSelect('user.role', 'role')
-      .where('member.brigadeId = :brigadeId', { brigadeId });
+      .where('member.brigadeId = :brigadeId', { brigadeId })
+      .andWhere('(member.validTo IS NULL OR member.validTo >= :today)', { today: warsawDay() });
 
     if (filters?.active !== undefined) {
       queryBuilder.andWhere('member.active = :active', {
@@ -270,7 +381,10 @@ export class BrigadeService {
    */
   async getUserBrigades(userId: number): Promise<BrigadeMember[]> {
     return await this.memberRepository.find({
-      where: { userId, active: true },
+      where: [
+        { userId, active: true, validTo: IsNull() },
+        { userId, active: true, validTo: MoreThanOrEqual(warsawDay() as unknown as Date) },
+      ],
       relations: ['brigade'],
       order: { validFrom: 'DESC' },
     });
@@ -317,9 +431,9 @@ export class BrigadeService {
       throw new Error('Brygada nie znaleziona');
     }
 
-    const totalMembers = brigade.members?.length || 0;
-    const activeMembers =
-      brigade.members?.filter((m) => m.active).length || 0;
+    const members = brigade.members?.filter(isNotEnded) ?? [];
+    const totalMembers = members.length;
+    const activeMembers = members.filter((m) => m.active).length;
     const tasksCount = brigade.serviceTasks?.length || 0;
 
     return {

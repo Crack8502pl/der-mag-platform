@@ -53,6 +53,12 @@ export interface PrefabricationPermissions {
 
 export interface RealizationPermissions {
   read?: boolean;
+  plan?: boolean;
+  execute?: boolean;
+  verifyTime?: boolean;
+  settings?: boolean;
+  report?: boolean;
+  lateReport?: boolean;
 }
 
 export interface NetworkPermissions {

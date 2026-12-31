@@ -24,6 +24,7 @@ import { errorHandler } from '../../src/middleware/errorHandler';
 import formsRoutes from '../../src/routes/forms.routes';
 import variableEngineRoutes from '../../src/routes/variableEngine.routes';
 import { RESERVED_FORM_KEYS } from '../../src/utils/formJson';
+import { warsawDay } from '../../src/utils/warsawDay';
 
 jest.mock('../../src/config/database', () => ({ AppDataSource: { getRepository: jest.fn(), transaction: jest.fn() } }));
 jest.mock('../../src/config/jwt', () => ({ verifyAccessToken: jest.fn() }));
@@ -398,7 +399,7 @@ describe('Forms REST API', () => {
     expect(services.recordPostInstallationVerification).toHaveBeenCalledWith(1, 4, 7, expect.any(Function));
     await call('post', '/installation-workflows/1/commission', {});
     expect(services.commissionDevice).toHaveBeenCalledWith(1, 7, expect.any(Function));
-    expect(query.andWhere).toHaveBeenCalledWith(expect.stringContaining('instance.createdById'), { actorId: 7 });
+    expect(query.andWhere).toHaveBeenCalledWith(expect.stringContaining('instance.createdById'), { actorId: 7, membershipDay: warsawDay() });
     grants.forms.readAll = true;
     await call('get', '/installation-workflows/1');
     expect(services.getInstallationWorkflow).toHaveBeenCalledTimes(2);
@@ -533,9 +534,9 @@ describe('Forms REST API', () => {
     }
     const [sql, params] = query.andWhere.mock.calls.find(([sql]: [string]) => sql.includes('EXISTS'));
     expect(sql).toContain('member.active = TRUE');
-    expect(sql).toContain('member.valid_from <= CURRENT_DATE');
-    expect(sql).toContain('member.valid_to IS NULL OR member.valid_to >= CURRENT_DATE');
-    expect(params).toEqual({ actorId: 7 });
+    expect(sql).toContain('member.valid_from <= :membershipDay');
+    expect(sql).toContain('member.valid_to IS NULL OR member.valid_to >= :membershipDay');
+    expect(params).toEqual({ actorId: 7, membershipDay: warsawDay() });
     if (!allowed) {
       expect(repositories.get(FormFieldValue).find).not.toHaveBeenCalled();
     }

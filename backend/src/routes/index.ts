@@ -82,6 +82,7 @@ import formsRoutes from './forms.routes';
 import automationRoutes from '../modules/automation/routes/automation.routes';
 import workflowRoutes from '../modules/workflow/routes/workflow.routes';
 import workflowInstanceRoutes from '../modules/workflow/routes/workflowInstance.routes';
+import { realizationRoutes } from '../modules/realization';
 
 // Wizard draft routes
 import wizardDraftController from '../controllers/WizardDraftController';
@@ -91,6 +92,7 @@ router.use('/forms', formsRoutes);
 router.use('/automation', automationRoutes);
 router.use('/workflows', workflowRoutes);
 router.use('/workflow-instances', workflowInstanceRoutes);
+router.use('/realization', realizationRoutes);
 
 // Existing routes
 router.use('/auth', authRoutes);
