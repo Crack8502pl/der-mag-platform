@@ -189,6 +189,44 @@ export interface CoverageRow {
   activeTemplates: number;
 }
 
+/** Wpis harmonogramu (kształt ScheduleEntryView z backendu, R-27). Godziny w UTC (ISO). */
+export interface ScheduleEntryView {
+  id: number;
+  orderId: number;
+  orderNumber: string;
+  orderTaskId: number | null;
+  taskNumber: string | null;
+  brigadeId: number;
+  brigadeName: string;
+  brigadeCode: string;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+  /** Identyfikatory innych wpisów tej samej brygady, które nachodzą na ten. */
+  conflicts: number[];
+  /** Zlecenie anulowane albo zadanie usunięte ze zlecenia (historia, tylko odczyt). */
+  inactive: boolean;
+  /** Brygada nieaktywna – wpis tylko do odczytu. */
+  archived: boolean;
+  daysWithoutMembers: string[];
+}
+
+/** Dane zapisu wpisu harmonogramu (POST/PUT, R-27). Godziny w UTC (ISO). */
+export interface ScheduleEntryInput {
+  brigadeId: number;
+  orderTaskId: number | null;
+  startsAt: string;
+  endsAt: string;
+  note: string | null;
+}
+
+/** Aktywna brygada do wyboru w harmonogramie (GET /realization/schedule/brigades, R-27). */
+export interface ScheduleBrigadeOption {
+  id: number;
+  code: string;
+  name: string;
+}
+
 /** Odpowiedź GET /realization/orders/:id (kształt OrderDetail z backendu, R-16). */
 export interface OrderDetail {
   order: RealizationOrder & {

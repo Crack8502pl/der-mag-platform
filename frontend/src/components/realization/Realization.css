@@ -387,6 +387,25 @@
   cursor: default;
 }
 
+.realization-schedule-day {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.realization-schedule-entry {
+  cursor: default;
+}
+
+.realization-schedule-entry--conflict {
+  border: 2px solid var(--error);
+}
+
+.realization-schedule-entry--muted {
+  opacity: 0.6;
+}
+
 @media (max-width: 600px) {
   .realization-list {
     grid-template-columns: 1fr;

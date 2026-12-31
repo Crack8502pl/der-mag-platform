@@ -12,6 +12,9 @@ import type {
   OrderFilters,
   RealizationOrder,
   RealizationOrderListItem,
+  ScheduleBrigadeOption,
+  ScheduleEntryInput,
+  ScheduleEntryView,
   TypeSettingInput,
   TypeSettingView,
 } from '../types/realization.types';
@@ -192,6 +195,45 @@ export const realizationService = {
   async reorderActivityTemplates(taskTypeId: number, ids: number[]): Promise<ActivityTemplateView[]> {
     const response = await api.post('/realization/settings/activity-templates/reorder', { taskTypeId, ids });
     return response.data.data;
+  },
+
+  /**
+   * Harmonogram zlecenia: wpisy wszystkich zadań, także nieaktywne (historia)
+   */
+  async listOrderSchedule(orderId: number): Promise<ScheduleEntryView[]> {
+    const response = await api.get(`/realization/orders/${orderId}/schedule`);
+    return response.data.data;
+  },
+
+  /**
+   * Aktywne brygady do wyboru w harmonogramie (bez uprawnień do modułu brygad)
+   */
+  async listScheduleBrigades(): Promise<ScheduleBrigadeOption[]> {
+    const response = await api.get('/realization/schedule/brigades');
+    return response.data.data;
+  },
+
+  /**
+   * Dodanie wpisu harmonogramu do zlecenia
+   */
+  async createScheduleEntry(orderId: number, input: ScheduleEntryInput): Promise<ScheduleEntryView> {
+    const response = await api.post(`/realization/orders/${orderId}/schedule`, input);
+    return response.data.data;
+  },
+
+  /**
+   * Zmiana wpisu harmonogramu (zastępuje wszystkie pola wpisu)
+   */
+  async updateScheduleEntry(id: number, input: ScheduleEntryInput): Promise<ScheduleEntryView> {
+    const response = await api.put(`/realization/schedule/${id}`, input);
+    return response.data.data;
+  },
+
+  /**
+   * Usunięcie wpisu harmonogramu (miękkie, z zachowaniem historii)
+   */
+  async removeScheduleEntry(id: number): Promise<void> {
+    await api.post(`/realization/schedule/${id}/delete`);
   },
 };
 

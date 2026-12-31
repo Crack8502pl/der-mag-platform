@@ -7,6 +7,7 @@ import {
   type OrderDetail,
 } from '../../types/realization.types';
 import { OrderTasksTab } from './OrderTasksTab';
+import { ScheduleTab } from './ScheduleTab';
 import './Realization.css';
 import '../modules/ModulePage.css';
 
@@ -121,6 +122,9 @@ export const RealizationOrderPage: React.FC = () => {
   const renderTabContent = (order: OrderDetail) => {
     if (activeTab === 'tasks') {
       return <OrderTasksTab detail={order} onChanged={() => setReloadToken(token => token + 1)} />;
+    }
+    if (activeTab === 'schedule') {
+      return <ScheduleTab orderId={order.order.id} orderStatus={order.order.status} tasks={order.tasks} />;
     }
     return <p>Ta część będzie dostępna wkrótce.</p>;
   };
