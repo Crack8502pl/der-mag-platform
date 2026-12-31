@@ -10,7 +10,7 @@ interface CoverageRow { taskTypeId: number; activeTemplates: number }
 /** Typ zadania bez aktywnych czynności – tylko wtedy zadanie startuje z „Brak listy czynności”. */
 async function taskTypeWithoutTemplates(admin: ApiSession): Promise<number> {
   const rows: CoverageRow[] = expectStatus(await admin.get('/api/realization/settings/coverage'), 200,
-    'GET /api/realization/settings/coverage');
+    'GET /api/realization/settings/coverage').data;
   const empty = rows.find(row => row.activeTemplates === 0);
   if (!empty) {
     throw new Error('Brak typu zadania bez aktywnych czynności – nie można sprawdzić stanu „Brak listy czynności”.');
