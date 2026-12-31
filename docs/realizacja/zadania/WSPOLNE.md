@@ -107,6 +107,7 @@ Kody `RealizationError`: `VALIDATION_FAILED` 400, `FORBIDDEN` 403, `NOT_FOUND` 4
 `execute` (praca w terenie: czynności, zdjęcia, godziny, materiały, zgłoszenie do odbioru),
 `verifyTime` (korekty godzin), `settings` (ustawienia typów i szablony czynności), `report` (raport końcowy).
 Akceptacja odbioru NIE jest uprawnieniem roli – decyduje członkostwo w funkcji (patrz PLAN.md).
+Akceptacja braków i potwierdzenie uzupełnienia też nie wynikają z `plan` (PLAN.md „Braki z magazynu”).
 
 ## Testy backendu
 - Jednostkowe: `backend/tests/unit/modules/realization/**/*.test.ts`.
