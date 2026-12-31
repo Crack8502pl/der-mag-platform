@@ -14,6 +14,8 @@ import {
 import { RealizationError } from '../errors';
 import { computeOrderProgress, computeTaskProgress } from '../logic/progress';
 import { RealizationOrder } from '../entities/RealizationOrder';
+import { isBrigadeRestricted } from '../logic/visibility';
+import { BrigadeAccessService } from './BrigadeAccessService';
 
 export interface OrderInput {
   contractId?: unknown;
@@ -40,6 +42,7 @@ export interface OrderListItem {
 
 interface OrderTaskRow {
   orderId: number;
+  orderTaskId: number;
   orderTaskStatus: OrderTaskStatus;
   activitiesTotal: number;
   activitiesCompleted: number;
@@ -178,7 +181,15 @@ export class RealizationOrderService {
     });
   }
 
-  async list(filters: { contractId?: number; status?: OrderStatus }): Promise<OrderListItem[]> {
+  async list(filters: { contractId?: number; status?: OrderStatus }, actor?: RealizationActor): Promise<OrderListItem[]> {
+    // D-6: pracownik widzi tylko zlecenia i zadania z harmonogramu swoich brygad; null = bez ograniczenia.
+    let visibleOrders: number[] | null = null;
+    let visibleTasks: Set<number> | null = null;
+    if (actor && isBrigadeRestricted(actor.permissions)) {
+      const access = new BrigadeAccessService(this.dataSource);
+      visibleOrders = await access.visibleOrderIds(actor.id);
+      visibleTasks = new Set(await access.visibleOrderTaskIds(actor.id));
+    }
     const rows = await this.dataSource.query(
       `SELECT o.id, o.order_number AS "orderNumber", o.contract_id AS "contractId",
               c.contract_number AS "contractNumber", c.custom_name AS "contractName",
@@ -187,8 +198,9 @@ export class RealizationOrderService {
        LEFT JOIN contracts c ON c.id = o.contract_id
        WHERE ($1::int IS NULL OR o.contract_id = $1)
          AND ($2::varchar IS NULL OR o.status = $2)
+         AND ($3::int[] IS NULL OR o.id = ANY($3::int[]))
        ORDER BY o.created_at DESC, o.id DESC`,
-      [filters.contractId ?? null, filters.status ?? null],
+      [filters.contractId ?? null, filters.status ?? null, visibleOrders],
     ) as Array<{
       id: number;
       orderNumber: string;
@@ -206,7 +218,7 @@ export class RealizationOrderService {
     }
 
     const taskRows = await this.dataSource.query(
-      `SELECT ot.order_id AS "orderId", ot.status AS "orderTaskStatus",
+      `SELECT ot.order_id AS "orderId", ot.id AS "orderTaskId", ot.status AS "orderTaskStatus",
               COUNT(a.id)::int AS "activitiesTotal",
               (COUNT(a.id) FILTER (WHERE a.is_completed))::int AS "activitiesCompleted"
        FROM realization_order_tasks ot
@@ -218,7 +230,7 @@ export class RealizationOrderService {
 
     return rows.map(row => {
       const tasks = taskRows
-        .filter(task => task.orderId === row.id)
+        .filter(task => task.orderId === row.id && (!visibleTasks || visibleTasks.has(task.orderTaskId)))
         .map(task => ({
           orderTaskStatus: task.orderTaskStatus,
           progress: computeTaskProgress(task),

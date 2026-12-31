@@ -67,19 +67,21 @@ describe('trasy dodatkowych dni pracy', () => {
     await request(app).get('/api/realization/orders/5/extra-days').expect(200);
     await request(app).get('/api/realization/extra-days/late?from=2027-01-01&to=2027-01-31').expect(200);
 
-    expect(service.listForOrder).toHaveBeenCalledWith(5);
+    expect(service.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions: { realization: { read: true, report: true } } });
     expect(service.lateReport).toHaveBeenCalledWith({ from: '2027-01-01', to: '2027-01-31' });
   });
 
-  it('D-6: pracownik z ograniczeniem brygadowym nie widzi dni zlecenia ani raportu', async () => {
-    allow({ realization: { read: true, execute: true, report: true } });
+  it('D-6: pracownik z ograniczeniem brygadowym nie widzi raportu, a lista dostaje aktora', async () => {
+    const permissions = { realization: { read: true, execute: true, report: true } };
+    allow(permissions);
+    service.listForOrder.mockResolvedValue([]);
 
     const list = await request(app).get('/api/realization/orders/5/extra-days');
     const report = await request(app).get('/api/realization/extra-days/late');
 
-    expect(list.status).toBe(404);
+    expect(list.status).toBe(200);
     expect(report.body.data).toEqual({ events: [], counts: [] });
-    expect(service.listForOrder).not.toHaveBeenCalled();
+    expect(service.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions });
     expect(service.lateReport).not.toHaveBeenCalled();
   });
 });

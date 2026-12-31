@@ -11,6 +11,8 @@ import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationError } from '../errors';
 import { firstDayOfFreeBlock, isFreeDay } from '../logic/holidays';
 import { parseIdList, parseIsoDate, parseReason } from '../logic/validation';
+import { isBrigadeRestricted } from '../logic/visibility';
+import { BrigadeAccessService } from './BrigadeAccessService';
 
 export interface ExtraWorkDayView {
   id: number;
@@ -125,11 +127,20 @@ export class ExtraWorkDayService {
   ) {}
 
   /** Wszystkie dni dodane do zlecenia, także wycofane (historia). */
-  async listForOrder(orderId: number): Promise<ExtraWorkDayView[]> {
+  async listForOrder(orderId: number, actor?: RealizationActor): Promise<ExtraWorkDayView[]> {
+    const restricted = actor !== undefined && isBrigadeRestricted(actor.permissions);
+    const access = new BrigadeAccessService(this.dataSource);
+    if (restricted && !(await access.visibleOrderIds(actor.id)).includes(orderId)) {
+      throw new RealizationError('NOT_FOUND', ORDER_NOT_FOUND);
+    }
     if (orderId > MAX_DB_INTEGER || !(await this.dataSource.getRepository(RealizationOrder).findOne({ where: { id: orderId } }))) {
       throw new RealizationError('NOT_FOUND', ORDER_NOT_FOUND);
     }
-    return this.load(this.dataSource.manager, 'd.order_id = $1', [orderId]);
+    const days = await this.load(this.dataSource.manager, 'd.order_id = $1', [orderId]);
+    if (!restricted) return days;
+    // D-6: tylko dni własnej brygady przypadające na dni przynależności pracownika.
+    const own = await access.belongsToBrigadeOn(actor.id, days);
+    return days.filter((_, index) => own[index]);
   }
 
   async add(orderId: number, input: unknown, actor: RealizationActor): Promise<ExtraWorkDayView> {

@@ -128,7 +128,7 @@ describe('trasy harmonogramu realizacji', () => {
 
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true, data: [{ id: 7 }] });
-    expect(schedule.listForOrder).toHaveBeenCalledWith(5);
+    expect(schedule.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions: reader });
   });
 
   it('GET /schedule przekazuje brygadę i zakres dat', async () => {
@@ -143,7 +143,7 @@ describe('trasy harmonogramu realizacji', () => {
       brigadeId: 2,
       from: new Date('2026-12-31T23:00:00.000Z'),
       to: new Date('2027-01-31T23:00:00.000Z'),
-    });
+    }, { id: 1, permissions: reader });
   });
 
   it('GET /schedule bez zakresu dat zwraca 400', async () => {
@@ -155,15 +155,16 @@ describe('trasy harmonogramu realizacji', () => {
     expect(schedule.listForRange).not.toHaveBeenCalled();
   });
 
-  it('D-6: pracownik z ograniczeniem brygadowym dostaje 404 i pustą listę', async () => {
+  it('D-6: trasy odczytu przekazują aktora z ograniczeniem brygadowym do serwisu', async () => {
     allow(worker);
+    schedule.listForOrder.mockResolvedValue([]);
+    schedule.listForRange.mockResolvedValue([]);
 
-    const forOrder = await request(app).get('/api/realization/orders/5/schedule');
-    const forRange = await request(app).get('/api/realization/schedule');
+    await request(app).get('/api/realization/orders/5/schedule').expect(200);
+    await request(app).get('/api/realization/schedule')
+      .query({ from: '2027-01-01T00:00:00+01:00', to: '2027-02-01T00:00:00+01:00' }).expect(200);
 
-    expect(forOrder.status).toBe(404);
-    expect(forRange.body).toEqual({ success: true, data: [] });
-    expect(schedule.listForOrder).not.toHaveBeenCalled();
-    expect(schedule.listForRange).not.toHaveBeenCalled();
+    expect(schedule.listForOrder).toHaveBeenCalledWith(5, { id: 1, permissions: worker });
+    expect(schedule.listForRange).toHaveBeenCalledWith(expect.anything(), { id: 1, permissions: worker });
   });
 });

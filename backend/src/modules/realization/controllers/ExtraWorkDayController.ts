@@ -1,4 +1,3 @@
-import { RealizationError } from '../errors';
 import { isBrigadeRestricted } from '../logic/visibility';
 import { extraWorkDayService } from '../services/ExtraWorkDayService';
 import { handle, parseId } from './handle';
@@ -6,11 +5,7 @@ import { handle, parseId } from './handle';
 export class ExtraWorkDayController {
   static listForOrder = handle(async (req, actor) => {
     const orderId = parseId(req.params.id, 'identyfikator zlecenia');
-    // D-6: jak harmonogram zlecenia (filtr brygad: R-27b).
-    if (isBrigadeRestricted(actor.permissions)) {
-      throw new RealizationError('NOT_FOUND', 'Zlecenie nie istnieje.');
-    }
-    return extraWorkDayService.listForOrder(orderId);
+    return extraWorkDayService.listForOrder(orderId, actor);
   });
 
   static add = handle((req, actor) =>

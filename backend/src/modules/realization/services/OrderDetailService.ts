@@ -14,6 +14,8 @@ import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationError } from '../errors';
 import { computeOrderProgress, computeTaskProgress, type TaskProgress } from '../logic/progress';
 import { computeReadiness, STAGE_LABELS, type ReadinessInput, type RealizationStage } from '../logic/readiness';
+import { isBrigadeRestricted } from '../logic/visibility';
+import { BrigadeAccessService } from './BrigadeAccessService';
 import { OrderTaskService, type ShortageInfo } from './OrderTaskService';
 
 export interface CandidateTaskView { taskId: number; taskNumber: string; }
@@ -105,7 +107,17 @@ export class OrderDetailService {
 
   async getDetail(orderId: number, actor: RealizationActor): Promise<OrderDetail> {
     const manager = this.dataSource.manager;
-    const order = await manager.getRepository(RealizationOrder).findOne({ where: { id: orderId } });
+    // D-6: pracownik widzi tylko zlecenie i zadania z harmonogramu swoich brygad.
+    let visibleTasks: Set<number> | null = null;
+    let order = await manager.getRepository(RealizationOrder).findOne({ where: { id: orderId } });
+    if (order && isBrigadeRestricted(actor.permissions)) {
+      const access = new BrigadeAccessService(this.dataSource);
+      if ((await access.visibleOrderIds(actor.id)).includes(order.id)) {
+        visibleTasks = new Set(await access.visibleOrderTaskIds(actor.id));
+      } else {
+        order = null;
+      }
+    }
     if (!order) {
       throw new RealizationError('NOT_FOUND', 'Zlecenie nie istnieje.');
     }
@@ -115,7 +127,7 @@ export class OrderDetailService {
       [order.contractId],
     ) as Array<{ contractNumber: string | null; contractName: string | null }>;
 
-    const rows = await manager.query(
+    const allRows = await manager.query(
       `SELECT ot.id AS "orderTaskId", ot.task_id AS "taskId", t.task_number AS "taskNumber", t.title, t.location,
               ot.status AS "orderTaskStatus", ot.release_kind AS "releaseKind", ot.release_reason AS "releaseReason",
               ot.released_at AS "releasedAt", ot.released_by_id AS "releasedById", ot.sync_error AS "syncError"
@@ -125,6 +137,7 @@ export class OrderDetailService {
        ORDER BY t.task_number, ot.id`,
       [orderId],
     ) as OrderTaskRow[];
+    const rows = visibleTasks ? allRows.filter(row => visibleTasks.has(row.orderTaskId)) : allRows;
     const taskIds = rows.map(row => row.taskId);
 
     const logistics = await this.orderTaskService.loadLogisticsInput(manager, taskIds);
@@ -132,7 +145,7 @@ export class OrderDetailService {
     const systemTypes = await this.loadSystemTypes(manager, taskIds);
     const activities = await this.loadActivityCounts(manager, taskIds);
     const releasers = await this.loadUserNames(manager, rows.flatMap(row => (row.releasedById === null ? [] : [row.releasedById])));
-    const candidates = await this.loadCandidates(manager, shortages);
+    const candidates = await this.loadCandidates(manager, shortages, visibleTasks ? new Set(taskIds) : null);
     const approver = await this.orderTaskService.approverRole(manager, actor, order.contractId);
     const canPlan = actor.permissions.all === true || actor.permissions.realization?.plan === true;
     const canSupplementMember = await this.isSupplementMember(actor.id);
@@ -314,6 +327,7 @@ export class OrderDetailService {
   private async loadCandidates(
     manager: EntityManager,
     shortages: Map<number, ShortageInfo[]>,
+    visibleTaskIds: Set<number> | null,
   ): Promise<Map<number, CandidateTaskView[]>> {
     const itemIds = [...new Set([...shortages.values()].flat()
       .filter(shortage => !shortage.accepted)
@@ -332,6 +346,8 @@ export class OrderDetailService {
       [itemIds],
     ) as Array<{ completionItemId: number; taskId: number; taskNumber: string }>;
     for (const row of rows) {
+      // D-6: brak nie może ujawniać numerów zadań niewidocznych dla pracownika.
+      if (visibleTaskIds && !visibleTaskIds.has(row.taskId)) continue;
       const list = result.get(row.completionItemId) ?? [];
       list.push({ taskId: row.taskId, taskNumber: row.taskNumber });
       result.set(row.completionItemId, list);

@@ -10,8 +10,9 @@ import { RealizationOrder } from '../entities/RealizationOrder';
 import { RealizationOrderTask } from '../entities/RealizationOrderTask';
 import { RealizationScheduleEntry } from '../entities/RealizationScheduleEntry';
 import { RealizationError } from '../errors';
-import { isHoliday, isoWeekday } from '../logic/holidays';
 import { parseIdList, parseIsoDate } from '../logic/validation';
+import { isBrigadeRestricted } from '../logic/visibility';
+import { belongsOn, BrigadeAccessService, entryDays, loadExtraDayKeys } from './BrigadeAccessService';
 
 export interface ScheduleEntryView {
   id: number;
@@ -84,16 +85,6 @@ function invalid(message: string): RealizationError {
   return new RealizationError('VALIDATION_FAILED', message);
 }
 
-/** Dni kalendarzowe wpisu; koniec o północy nie obejmuje następnego dnia. */
-function entryDays(startsAt: Date, endsAt: Date): string[] {
-  const last = warsawDay(new Date(endsAt.getTime() - 1));
-  const days: string[] = [];
-  for (let day = warsawDay(startsAt); day <= last; day = new Date(Date.parse(day) + DAY_MS).toISOString().slice(0, 10)) {
-    days.push(day);
-  }
-  return days;
-}
-
 function parseEntry(input: unknown): EntryData {
   const body = (input ?? {}) as Record<string, unknown>;
   const [brigadeId] = parseIdList([body.brigadeId], 'Wskaż brygadę.');
@@ -127,15 +118,22 @@ export class ScheduleService {
   ) {}
 
   /** Wszystkie nieusunięte wpisy zlecenia, także nieaktywne (historia). */
-  async listForOrder(orderId: number): Promise<ScheduleEntryView[]> {
+  async listForOrder(orderId: number, actor?: RealizationActor): Promise<ScheduleEntryView[]> {
+    if (actor && isBrigadeRestricted(actor.permissions)
+      && !(await new BrigadeAccessService(this.dataSource).visibleOrderIds(actor.id)).includes(orderId)) {
+      throw new RealizationError('NOT_FOUND', ORDER_NOT_FOUND);
+    }
     if (orderId > MAX_DB_INTEGER || !(await this.dataSource.getRepository(RealizationOrder).findOne({ where: { id: orderId } }))) {
       throw new RealizationError('NOT_FOUND', ORDER_NOT_FOUND);
     }
-    return this.load(this.dataSource.manager, 'e.order_id = $1', [orderId]);
+    return this.visibleTo(actor, await this.load(this.dataSource.manager, 'e.order_id = $1', [orderId]));
   }
 
   /** Wpisy przecinające zakres, bez anulowanych zleceń i usuniętych zadań. */
-  async listForRange(filters: { brigadeId?: number; from: Date; to: Date }): Promise<ScheduleEntryView[]> {
+  async listForRange(
+    filters: { brigadeId?: number; from: Date; to: Date },
+    actor?: RealizationActor,
+  ): Promise<ScheduleEntryView[]> {
     const { brigadeId, from, to } = filters;
     if (to.getTime() <= from.getTime()) {
       throw invalid('Koniec zakresu musi być późniejszy niż początek.');
@@ -150,7 +148,7 @@ export class ScheduleService {
       parameters.push(brigadeId);
       where += ' AND e.brigade_id = $3';
     }
-    return this.load(this.dataSource.manager, where, parameters);
+    return this.visibleTo(actor, await this.load(this.dataSource.manager, where, parameters));
   }
 
   async create(orderId: number, input: unknown, actor: RealizationActor): Promise<ScheduleEntryView> {
@@ -193,6 +191,15 @@ export class ScheduleService {
     });
   }
 
+  /** D-6: pracownik widzi tylko swoje wpisy; konflikty też nie wskazują cudzych dla niego wpisów. */
+  private async visibleTo(actor: RealizationActor | undefined, views: ScheduleEntryView[]): Promise<ScheduleEntryView[]> {
+    if (!actor || !isBrigadeRestricted(actor.permissions)) return views;
+    const ids = new Set(await new BrigadeAccessService(this.dataSource).visibleScheduleEntryIds(actor.id));
+    return views
+      .filter(view => ids.has(view.id))
+      .map(view => ({ ...view, conflicts: view.conflicts.filter(id => ids.has(id)) }));
+  }
+
   private async load(manager: EntityManager, where: string, parameters: unknown[]): Promise<ScheduleEntryView[]> {
     const rows = await manager.query(`${VIEW_SQL} AND ${where} ORDER BY e.starts_at, e.id`, parameters) as ScheduleRow[];
     const daysWithoutMembers = await this.findDaysWithoutMembers(manager, rows);
@@ -204,30 +211,16 @@ export class ScheduleService {
     }));
   }
 
-  /**
-   * Reguła R-27d: członek (aktywny, w okresie valid_from–valid_to) pracuje w dniu D, gdy D jest w jego
-   * workDays i nie jest świętem albo ma na D niewycofany dodatkowy dzień.
-   */
+  /** Dni wpisu, w które żaden członek brygady nie pracuje (reguła R-27d). */
   private async findDaysWithoutMembers(manager: EntityManager, rows: ScheduleRow[]): Promise<string[][]> {
     if (rows.length === 0) return [];
     const members = await manager.getRepository(BrigadeMember).find({
       where: { brigadeId: In([...new Set(rows.map(row => row.brigadeId))]), active: true },
     });
-    const extraDays = await manager.query(
-      `SELECT brigade_member_id AS "memberId", work_date::text AS day
-       FROM realization_extra_work_days
-       WHERE removed_at IS NULL AND brigade_member_id = ANY($1::int[])`,
-      [members.map(member => member.id)],
-    ) as Array<{ memberId: number; day: string }>;
-    const extra = new Set(extraDays.map(({ memberId, day }) => `${memberId}:${day}`));
+    const extra = await loadExtraDayKeys(manager, members.map(member => member.id));
 
     return rows.map(row => entryDays(row.startsAt, row.endsAt).filter(day => !members.some(member =>
-      member.brigadeId === row.brigadeId
-      && String(member.validFrom) <= day
-      && (!member.validTo || String(member.validTo) >= day)
-      && (extra.has(`${member.id}:${day}`)
-        // Święto wypadające w tygodniu też jest wolne; weekend z workDays – nie.
-        || (member.workDays?.includes(isoWeekday(day)) === true && !isHoliday(day))))));
+      member.brigadeId === row.brigadeId && belongsOn(member, day, extra))));
   }
 
   private async loadOne(manager: EntityManager, id: number): Promise<ScheduleEntryView> {
