@@ -34,6 +34,15 @@ export interface ExtraWorkDayView {
   removalLate: boolean | null;
 }
 
+/** Członek brygady, któremu można dodać dzień. */
+export interface ExtraDayCandidate {
+  brigadeMemberId: number;
+  firstName: string | null;
+  lastName: string | null;
+  brigadeId: number;
+  brigadeName: string;
+}
+
 export interface LateExtraDayEvent {
   extraDayId: number;
   action: 'add' | 'remove';
@@ -141,6 +150,23 @@ export class ExtraWorkDayService {
     // D-6: tylko dni własnej brygady przypadające na dni przynależności pracownika.
     const own = await access.belongsToBrigadeOn(actor.id, days);
     return days.filter((_, index) => own[index]);
+  }
+
+  /** Aktywni członkowie aktywnych brygad, których przynależność jeszcze się nie skończyła. */
+  async listCandidates(orderId: number): Promise<ExtraDayCandidate[]> {
+    if (orderId > MAX_DB_INTEGER || !(await this.dataSource.getRepository(RealizationOrder).findOne({ where: { id: orderId } }))) {
+      throw new RealizationError('NOT_FOUND', ORDER_NOT_FOUND);
+    }
+    return this.dataSource.query(
+      `SELECT m.id AS "brigadeMemberId", u.first_name AS "firstName", u.last_name AS "lastName",
+              b.id AS "brigadeId", b.name AS "brigadeName"
+       FROM brigade_members m
+       JOIN brigades b ON b.id = m.brigade_id
+       JOIN users u ON u.id = m.user_id
+       WHERE b.active IS TRUE AND m.active IS TRUE AND (m.valid_to IS NULL OR m.valid_to >= $1::date)
+       ORDER BY b.name, b.id, u.last_name, u.first_name, m.id`,
+      [warsawDay(this.now())],
+    );
   }
 
   async add(orderId: number, input: unknown, actor: RealizationActor): Promise<ExtraWorkDayView> {

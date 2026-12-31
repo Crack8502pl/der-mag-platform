@@ -23,6 +23,7 @@ vi.mock('../../../services/realization.service', async importOriginal => {
       createScheduleEntry: vi.fn(),
       updateScheduleEntry: vi.fn(),
       removeScheduleEntry: vi.fn(),
+      listExtraDays: vi.fn().mockResolvedValue([]),
     },
   };
 });
@@ -149,6 +150,12 @@ describe('ScheduleTab', () => {
     expect(within(card).getByText('Archiwum – brygada nieaktywna')).toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Zmień' })).not.toBeInTheDocument();
     expect(within(card).queryByRole('button', { name: 'Usuń' })).not.toBeInTheDocument();
+  });
+
+  it('pokazuje ostrzeżenie o dniach bez pracowników', async () => {
+    await renderTab([entry({ daysWithoutMembers: ['2027-01-06'] })]);
+
+    expect(screen.getByText(/Nikt z brygady nie pracuje w dniach: .*06\.01\.2027/)).toBeInTheDocument();
   });
 
   it('usunięcie wymaga potwierdzenia', async () => {

@@ -12,6 +12,10 @@ import type {
   OrderFilters,
   RealizationOrder,
   RealizationOrderListItem,
+  ExtraDayCandidate,
+  ExtraWorkDayInput,
+  ExtraWorkDayView,
+  LateExtraDayReport,
   ScheduleBrigadeOption,
   ScheduleEntryInput,
   ScheduleEntryView,
@@ -234,6 +238,46 @@ export const realizationService = {
    */
   async removeScheduleEntry(id: number): Promise<void> {
     await api.post(`/realization/schedule/${id}/delete`);
+  },
+
+  /**
+   * Dodatkowe dni pracy zlecenia, także wycofane (historia)
+   */
+  async listExtraDays(orderId: number): Promise<ExtraWorkDayView[]> {
+    const response = await api.get(`/realization/orders/${orderId}/extra-days`);
+    return response.data.data;
+  },
+
+  /**
+   * Członkowie brygad, którym można dodać dzień
+   */
+  async listExtraDayCandidates(orderId: number): Promise<ExtraDayCandidate[]> {
+    const response = await api.get(`/realization/orders/${orderId}/extra-days/candidates`);
+    return response.data.data;
+  },
+
+  /**
+   * Dodanie dodatkowego dnia pracy
+   */
+  async addExtraDay(orderId: number, input: ExtraWorkDayInput): Promise<ExtraWorkDayView> {
+    const response = await api.post(`/realization/orders/${orderId}/extra-days`, input);
+    return response.data.data;
+  },
+
+  /**
+   * Wycofanie dodatkowego dnia (wpis zostaje w historii)
+   */
+  async removeExtraDay(id: number, reason?: string): Promise<ExtraWorkDayView> {
+    const response = await api.post(`/realization/extra-days/${id}/remove`, { reason });
+    return response.data.data;
+  },
+
+  /**
+   * Raport dodań i wycofań po terminie; zakres dotyczy dnia pracy
+   */
+  async getLateExtraDays(from: string, to: string): Promise<LateExtraDayReport> {
+    const response = await api.get('/realization/extra-days/late', { params: { from, to } });
+    return response.data.data;
   },
 };
 

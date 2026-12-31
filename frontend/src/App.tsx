@@ -44,6 +44,7 @@ import { NotificationsPage } from './components/modules/NotificationsPage';
 import { RealizationPage } from './components/modules/RealizationPage';
 import { RealizationOrderPage } from './components/realization/RealizationOrderPage';
 import { RealizationSettingsPage } from './components/realization/RealizationSettingsPage';
+import { LateExtraDaysPage } from './components/realization/LateExtraDaysPage';
 import { SettingsPage } from './components/modules/SettingsPage';
 import { ContractListPage } from './components/contracts/ContractListPage';
 import { ContractDetailPage } from './components/contracts/ContractDetailPage';
@@ -356,6 +357,16 @@ function App() {
             <ProtectedRoute>
               <RoleBasedRoute requiredPermission={{ module: 'realization', action: 'read' }}>
                 <RealizationOrderPage />
+              </RoleBasedRoute>
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/realization/late-extra-days"
+          element={
+            <ProtectedRoute>
+              <RoleBasedRoute requiredPermission={{ module: 'realization', action: 'lateReport' }}>
+                <LateExtraDaysPage />
               </RoleBasedRoute>
             </ProtectedRoute>
           }

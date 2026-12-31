@@ -58,6 +58,7 @@ export interface RealizationPermissions {
   verifyTime?: boolean;
   settings?: boolean;
   report?: boolean;
+  lateReport?: boolean;
 }
 
 export interface NetworkPermissions {

@@ -103,6 +103,21 @@ describePostgres('Święta i dodatkowe dni pracy (R-27d)', () => {
     expect(await service.listForOrder(orderId)).toEqual([]);
   });
 
+  it('kandydaci: tylko aktywni członkowie aktywnych brygad z niezakończoną przynależnością', async () => {
+    await sql(`INSERT INTO brigades (id, code, name, active) VALUES (2, 'WA2', 'Brygada wyłączona', FALSE)`);
+    await sql(`INSERT INTO brigade_members (id, brigade_id, user_id, active, valid_from, valid_to, "workDays")
+      VALUES (2, 1, 1, FALSE, '2026-01-01', NULL, '[1]'),
+             (3, 1, 2, TRUE, '2026-01-01', '2026-12-27', '[1]'),
+             (4, 2, 3, TRUE, '2026-01-01', NULL, '[1]'),
+             (5, 1, 3, TRUE, '2027-02-01', '2027-03-01', '[1]')`);
+
+    expect(await service.listCandidates(orderId)).toEqual([
+      { brigadeMemberId: 5, firstName: 'Adam', lastName: 'Admin', brigadeId: 1, brigadeName: 'Brygada pierwsza' },
+      { brigadeMemberId: 1, firstName: 'Jan', lastName: 'Monter', brigadeId: 1, brigadeName: 'Brygada pierwsza' },
+    ]);
+    await expectError(service.listCandidates(orderId + 1000), 'NOT_FOUND', 404);
+  });
+
   it('duplikat daje 409, a wycofanie zostawia wiersz i pozwala dodać ponownie', async () => {
     const first = await add('2027-01-09');
     await expectError(add('2027-01-09'), 'CONFLICT', 409);

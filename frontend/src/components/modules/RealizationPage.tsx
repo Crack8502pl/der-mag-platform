@@ -141,6 +141,11 @@ export const RealizationPage: React.FC = () => {
           <Link className="realization-btn" to="/realization/acceptance">
             Do odbioru
           </Link>
+          {hasPermission('realization', 'lateReport') && (
+            <Link className="realization-btn" to="/realization/late-extra-days">
+              Dodania po terminie
+            </Link>
+          )}
           {hasPermission('realization', 'settings') && (
             <Link className="realization-btn" to="/realization/settings">
               Ustawienia

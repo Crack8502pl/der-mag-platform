@@ -11,8 +11,10 @@ import type {
   ScheduleEntryInput,
   ScheduleEntryView,
 } from '../../types/realization.types';
+import { ExtraDaysSection } from './ExtraDaysSection';
 import { ScheduleEntryDialog } from './ScheduleEntryDialog';
 import {
+  formatPlainDay,
   formatWarsawDateTime,
   formatWarsawDay,
   warsawDayKey,
@@ -84,6 +86,11 @@ const EntryCard: React.FC<EntryCardProps> = ({ entry, canEdit, busy, onEdit, onR
       {entry.archived && <span className="realization-tag">Archiwum – brygada nieaktywna</span>}
       {hasConflict && (
         <p className="realization-warning" role="status">Brygada ma w tym czasie inne prace</p>
+      )}
+      {!entry.inactive && !entry.archived && entry.daysWithoutMembers.length > 0 && (
+        <p className="realization-warning" role="status">
+          {`Nikt z brygady nie pracuje w dniach: ${entry.daysWithoutMembers.map(formatPlainDay).join(', ')}`}
+        </p>
       )}
 
       {canEdit && !locked && (
@@ -253,6 +260,13 @@ export const ScheduleTab: React.FC<ScheduleTabProps> = ({ orderId, orderStatus, 
           </section>
         ))
       )}
+
+      <ExtraDaysSection
+        orderId={orderId}
+        canPlan={canPlan}
+        canAdd={canEdit}
+        onChanged={() => setReloadToken(token => token + 1)}
+      />
 
       {dialog && (
         <ScheduleEntryDialog

@@ -92,6 +92,18 @@ export function formatWarsawDay(iso: string): string {
   });
 }
 
+/** Data kalendarzowa „YYYY-MM-DD” z dniem tygodnia, np. „sob., 02.01.2027”. */
+export function formatPlainDay(day: string): string {
+  // Południe UTC to ten sam dzień w Polsce.
+  return new Date(`${day}T12:00:00Z`).toLocaleDateString('pl-PL', {
+    weekday: 'short',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: WARSAW_TIME_ZONE,
+  });
+}
+
 /** Data i godzina w strefie Europe/Warsaw, np. „05.01.2027, 08:00”. */
 export function formatWarsawDateTime(iso: string): string {
   return new Date(iso).toLocaleString('pl-PL', {

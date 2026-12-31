@@ -8,6 +8,9 @@ export class ExtraWorkDayController {
     return extraWorkDayService.listForOrder(orderId, actor);
   });
 
+  static candidates = handle(req =>
+    extraWorkDayService.listCandidates(parseId(req.params.id, 'identyfikator zlecenia')));
+
   static add = handle((req, actor) =>
     extraWorkDayService.add(parseId(req.params.id, 'identyfikator zlecenia'), req.body, actor), 201);
 

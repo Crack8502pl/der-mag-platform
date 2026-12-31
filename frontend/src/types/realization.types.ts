@@ -227,6 +227,64 @@ export interface ScheduleBrigadeOption {
   name: string;
 }
 
+/** Dodatkowy dzień pracy (kształt ExtraWorkDayView z backendu, R-27d). `date` to YYYY-MM-DD. */
+export interface ExtraWorkDayView {
+  id: number;
+  brigadeMemberId: number;
+  memberName: string;
+  brigadeId: number;
+  brigadeName: string;
+  date: string;
+  orderId: number;
+  reason: string | null;
+  late: boolean;
+  createdById: number | null;
+  createdByName: string | null;
+  createdAt: string;
+  removedAt: string | null;
+  removedById: number | null;
+  removedByName: string | null;
+  removalReason: string | null;
+  removalLate: boolean | null;
+}
+
+/** Dane dodania dnia (POST /realization/orders/:id/extra-days). */
+export interface ExtraWorkDayInput {
+  brigadeMemberId: number;
+  date: string;
+  reason?: string;
+}
+
+/** Członek brygady do wyboru (kształt ExtraDayCandidate z backendu, R-27e). */
+export interface ExtraDayCandidate {
+  brigadeMemberId: number;
+  firstName: string | null;
+  lastName: string | null;
+  brigadeId: number;
+  brigadeName: string;
+}
+
+/** Zdarzenie raportu „po terminie” (kształt LateExtraDayEvent z backendu, R-27d). */
+export interface LateExtraDayEvent {
+  extraDayId: number;
+  action: 'add' | 'remove';
+  date: string;
+  orderId: number;
+  orderNumber: string;
+  memberName: string;
+  userId: number | null;
+  userName: string | null;
+  at: string;
+  reason: string | null;
+}
+
+/** Odpowiedź GET /realization/extra-days/late. */
+export interface LateExtraDayReport {
+  events: LateExtraDayEvent[];
+  /** Liczba dodań po terminie na osobę dodającą. */
+  counts: Array<{ userId: number | null; userName: string | null; count: number }>;
+}
+
 /** Odpowiedź GET /realization/orders/:id (kształt OrderDetail z backendu, R-16). */
 export interface OrderDetail {
   order: RealizationOrder & {
