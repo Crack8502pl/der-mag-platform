@@ -2,7 +2,12 @@
 // Controller for brigades endpoints
 
 import { Request, Response } from 'express';
-import { BrigadeService, BrigadeMemberValidationError } from '../services/BrigadeService';
+import {
+  BrigadeService,
+  BrigadeMemberValidationError,
+  BrigadeHasScheduleEntriesError,
+  BrigadeHasMemberHistoryError,
+} from '../services/BrigadeService';
 import { AppDataSource } from '../config/database';
 import { User } from '../entities/User';
 
@@ -186,6 +191,13 @@ export class BrigadeController {
         message: 'Brygada usunięta pomyślnie',
       });
     } catch (error: any) {
+      if (error instanceof BrigadeHasScheduleEntriesError || error instanceof BrigadeHasMemberHistoryError) {
+        res.status(409).json({
+          success: false,
+          message: error.message,
+        });
+        return;
+      }
       console.error('Error deleting brigade:', error);
       res.status(500).json({
         success: false,

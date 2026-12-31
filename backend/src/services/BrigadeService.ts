@@ -8,6 +8,7 @@ import { User } from '../entities/User';
 import { IsNull, MoreThanOrEqual } from 'typeorm';
 import { previousDay, warsawDay } from '../utils/warsawDay';
 import { BrigadeMemberSnapshot, recordBrigadeMemberAudit } from './brigadeAudit';
+import { RealizationScheduleEntry } from '../modules/realization/entities/RealizationScheduleEntry';
 
 // Zapisana data członkostwa w formacie YYYY-MM-DD (z bazy przychodzi jako tekst)
 export const isoDay = (value: Date | string): string =>
@@ -34,10 +35,29 @@ export class BrigadeMemberValidationError extends Error {
   }
 }
 
+/** Brygada ma wpisy harmonogramu – usunięcie zablokowane (mapowane na 409). */
+export class BrigadeHasScheduleEntriesError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeHasScheduleEntriesError';
+    Object.setPrototypeOf(this, BrigadeHasScheduleEntriesError.prototype);
+  }
+}
+
+/** Brygada ma historię członków – usunięcie zablokowane (mapowane na 409). */
+export class BrigadeHasMemberHistoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'BrigadeHasMemberHistoryError';
+    Object.setPrototypeOf(this, BrigadeHasMemberHistoryError.prototype);
+  }
+}
+
 export class BrigadeService {
   private brigadeRepository = AppDataSource.getRepository(Brigade);
   private memberRepository = AppDataSource.getRepository(BrigadeMember);
   private userRepository = AppDataSource.getRepository(User);
+  private scheduleRepository = AppDataSource.getRepository(RealizationScheduleEntry);
 
   /**
    * Create a new brigade
@@ -166,7 +186,14 @@ export class BrigadeService {
 
     // Liczone osobno: getBrigadeById pomija zakończone członkostwa
     if (await this.memberRepository.count({ where: { brigadeId: id } })) {
-      throw new Error('Brygada ma historię członków. Oznacz ją jako nieaktywną.');
+      throw new BrigadeHasMemberHistoryError('Brygada ma historię członków. Oznacz ją jako nieaktywną.');
+    }
+
+    // Liczone bez filtra: wpisy usunięte (deleted_at) też blokują usunięcie brygady
+    if (await this.scheduleRepository.count({ where: { brigadeId: id } })) {
+      throw new BrigadeHasScheduleEntriesError(
+        'Brygada ma wpisy w harmonogramie. Oznacz ją jako nieaktywną.'
+      );
     }
 
     await this.brigadeRepository.remove(brigade);

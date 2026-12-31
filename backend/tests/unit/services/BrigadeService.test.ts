@@ -1,5 +1,5 @@
 // tests/unit/services/BrigadeService.test.ts
-import { BrigadeService, BrigadeMemberValidationError } from '../../../src/services/BrigadeService';
+import { BrigadeService, BrigadeMemberValidationError, BrigadeHasMemberHistoryError } from '../../../src/services/BrigadeService';
 import { AppDataSource } from '../../../src/config/database';
 import { Brigade } from '../../../src/entities/Brigade';
 import { BrigadeMember } from '../../../src/entities/BrigadeMember';
@@ -217,6 +217,7 @@ describe('BrigadeService', () => {
       await expect(service.deleteBrigade(1)).rejects.toThrow(
         'Brygada ma historię członków. Oznacz ją jako nieaktywną.'
       );
+      await expect(service.deleteBrigade(1)).rejects.toBeInstanceOf(BrigadeHasMemberHistoryError);
       expect(mockBrigadeRepository.remove).not.toHaveBeenCalled();
     });
 
