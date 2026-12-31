@@ -25,6 +25,7 @@ import { CreateFormHeaderFooters1793454000000 } from '../../../src/migrations/20
 import { CreateFormAuditLogs1793454000001 } from '../../../src/migrations/20261031_create_form_audit_logs';
 import { CreateFunctionGroups1793553600000 } from '../../../src/migrations/20261101_create_function_groups';
 import { CreateRealizationOrders1798632000000 } from '../../../src/migrations/20261230_create_realization_orders';
+import { CreateRealizationSchedule1798632000001 } from '../../../src/migrations/20261230_create_realization_schedule';
 import { CreateRealizationShortages1798632000004 } from '../../../src/migrations/20261230_create_realization_shortages';
 
 export const databaseUrl = process.env.FORM_ENGINE_TEST_DATABASE_URL;
@@ -33,6 +34,7 @@ export const describePostgres = databaseUrl ? describe : describe.skip;
 // Kolejne zadania migracji dopisują tutaj swoje.
 export const REALIZATION_MIGRATIONS: MigrationInterface[] = [
   new CreateRealizationOrders1798632000000(),
+  new CreateRealizationSchedule1798632000001(),
   new CreateRealizationShortages1798632000004(),
 ];
 
