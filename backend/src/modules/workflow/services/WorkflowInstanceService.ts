@@ -2,6 +2,7 @@ import { IsNull, type DataSource, type EntityManager } from 'typeorm';
 import { AppDataSource } from '../../../config/database';
 import { Brigade } from '../../../entities/Brigade';
 import { BrigadeMember } from '../../../entities/BrigadeMember';
+import { warsawDay } from '../../../utils/warsawDay';
 import { Contract } from '../../../entities/Contract';
 import { Device } from '../../../entities/Device';
 import { FormFieldDefinition } from '../../../entities/FormFieldDefinition';
@@ -310,7 +311,7 @@ export class WorkflowInstanceService {
     if (run.assignedGroupType === 'BRIGADE') {
       if (!await manager.getRepository(Brigade).findOne({ where: { id: Number(run.assignedGroupRef), active: true } })) return false;
       const members = await manager.getRepository(BrigadeMember).find({ where: { brigadeId: Number(run.assignedGroupRef), userId, active: true } });
-      const today = new Date().toISOString().slice(0, 10);
+      const today = warsawDay();
       const date = (value: Date | string) => value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
       return members.some(member => date(member.validFrom) <= today && (!member.validTo || date(member.validTo) >= today));
     }

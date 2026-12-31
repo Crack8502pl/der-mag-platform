@@ -14,7 +14,8 @@ import EmailQueueService from './EmailQueueService';
 import ContractNotificationService from './ContractNotificationService';
 import StockNotificationService from './StockNotificationService';
 import SlackWebhookService from './SlackWebhookService';
-import { BrigadeService } from './BrigadeService';
+import { BrigadeService, isoDay } from './BrigadeService';
+import { warsawDay } from '../utils/warsawDay';
 import { ContractService } from './ContractService';
 import { WarehouseStockService } from './WarehouseStockService';
 import { EmailTemplate } from '../types/EmailTypes';
@@ -133,10 +134,15 @@ export class NotificationSchedulerService {
       
       const brigadeService = new BrigadeService();
       const { brigades } = await brigadeService.getBrigades({ active: true });
+      const now = new Date();
+      const reportDay = warsawDay(now);
+      const reportDate = now.toLocaleDateString('pl-PL', { timeZone: 'Europe/Warsaw' });
 
       const reportData = await Promise.all(
         brigades.map(async (brigade) => {
-          const activeMemberCount = brigade.members?.filter(m => m.active).length || 0;
+          const activeMemberCount = brigade.members?.filter(m =>
+            m.active && isoDay(m.validFrom) <= reportDay && (!m.validTo || isoDay(m.validTo) >= reportDay)
+          ).length || 0;
           
           // Pobierz zadania serwisowe brygady
           const tasks = await this.serviceTaskRepository
@@ -168,10 +174,10 @@ export class NotificationSchedulerService {
       for (const email of coordinators) {
         await EmailQueueService.addToQueue({
           to: email,
-          subject: `📊 Dzienny raport brygad - ${new Date().toLocaleDateString('pl-PL')}`,
+          subject: `📊 Dzienny raport brygad - ${reportDate}`,
           template: EmailTemplate.REPORT_DAILY_BRIGADES,
           context: {
-            date: new Date().toLocaleDateString('pl-PL'),
+            date: reportDate,
             brigades: reportData,
             totalBrigades: brigades.length,
             totalTasks: reportData.reduce((sum, b) => sum + b.activeTasks, 0),

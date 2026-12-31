@@ -8,6 +8,7 @@ import { BrigadeMember } from '../entities/BrigadeMember';
 import { ServiceTask } from '../entities/ServiceTask';
 import { User } from '../entities/User';
 import EmailQueueService from './EmailQueueService';
+import { warsawDay } from '../utils/warsawDay';
 import { EmailTemplate } from '../types/EmailTypes';
 
 export class BrigadeNotificationService {
@@ -21,7 +22,7 @@ export class BrigadeNotificationService {
    */
   private async getMembersWithEmails(brigadeId: number): Promise<BrigadeMember[]> {
     // Tylko członkostwo obowiązujące dziś
-    const today = new Date().toISOString().slice(0, 10) as unknown as Date;
+    const today = warsawDay() as unknown as Date;
     const current = { brigadeId, active: true, validFrom: LessThanOrEqual(today) };
     return await this.memberRepository.find({
       where: [

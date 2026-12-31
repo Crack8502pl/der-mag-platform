@@ -6,13 +6,24 @@ import { Brigade } from '../entities/Brigade';
 import { BrigadeMember } from '../entities/BrigadeMember';
 import { User } from '../entities/User';
 import { IsNull, MoreThanOrEqual } from 'typeorm';
+import { previousDay, warsawDay } from '../utils/warsawDay';
+import { BrigadeMemberSnapshot, recordBrigadeMemberAudit } from './brigadeAudit';
 
-// Dzień w formacie YYYY-MM-DD (UTC, jak w WorkflowInstanceService)
-const isoDay = (value: Date | string = new Date()): string =>
+// Zapisana data członkostwa w formacie YYYY-MM-DD (z bazy przychodzi jako tekst)
+export const isoDay = (value: Date | string): string =>
   value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10);
 
 const isNotEnded = (member: BrigadeMember): boolean =>
-  !member.validTo || isoDay(member.validTo) >= isoDay();
+  !member.validTo || isoDay(member.validTo) >= warsawDay();
+
+const snapshot = (member: BrigadeMember): BrigadeMemberSnapshot => ({
+  validFrom: isoDay(member.validFrom),
+  validTo: member.validTo ? isoDay(member.validTo) : null,
+  active: member.active,
+  workDays: member.workDays,
+  brigadeId: member.brigadeId,
+  userId: member.userId,
+});
 
 export class BrigadeService {
   private brigadeRepository = AppDataSource.getRepository(Brigade);
@@ -85,7 +96,7 @@ export class BrigadeService {
         'brigade.members',
         'members',
         'members.validTo IS NULL OR members.validTo >= :today',
-        { today: isoDay() }
+        { today: warsawDay() }
       )
       .leftJoinAndSelect('members.user', 'user');
 
@@ -162,7 +173,7 @@ export class BrigadeService {
     validFrom: Date;
     validTo?: Date;
     active?: boolean;
-  }): Promise<BrigadeMember> {
+  }, actorId: number): Promise<BrigadeMember> {
     // Validate brigade exists
     const brigade = await this.getBrigadeById(data.brigadeId);
     if (!brigade) {
@@ -203,16 +214,21 @@ export class BrigadeService {
       );
     }
 
-    const member = this.memberRepository.create({
-      brigadeId: data.brigadeId,
-      userId: data.userId,
-      workDays: data.workDays,
-      validFrom: data.validFrom,
-      validTo: data.validTo,
-      active: data.active !== undefined ? data.active : true,
+    const savedMember = await AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      const saved = await repository.save(repository.create({
+        brigadeId: data.brigadeId,
+        userId: data.userId,
+        workDays: data.workDays,
+        validFrom: data.validFrom,
+        validTo: data.validTo,
+        active: data.active !== undefined ? data.active : true,
+      }));
+      // Odczyt po zapisie: audyt dostaje wartości takie, jak w bazie
+      const stored = await repository.findOne({ where: { id: saved.id } });
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_ADDED', actorId, saved.id, null, snapshot(stored!));
+      return saved;
     });
-
-    const savedMember = await this.memberRepository.save(member);
 
     // NOWE: Powiadom nowego członka jeśli brygada ma zadania
     const BrigadeNotificationService = (await import('./BrigadeNotificationService')).default;
@@ -226,48 +242,65 @@ export class BrigadeService {
    */
   async updateMember(
     id: number,
-    data: Partial<BrigadeMember>
+    data: Partial<BrigadeMember>,
+    actorId: number
   ): Promise<BrigadeMember | null> {
-    const member = await this.memberRepository.findOne({
-      where: { id },
-      relations: ['brigade', 'user'],
+    // Id i relacje z treści żądania są ignorowane (audyt musi dotyczyć zapisanego wiersza)
+    const { id: _id, brigade, user, ...fields } = data;
+
+    return AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      const locked = await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!locked) {
+        throw new Error('Członek brygady nie znaleziony');
+      }
+      const previous = snapshot(locked);
+
+      const member = await repository.findOne({ where: { id }, relations: ['brigade', 'user'] });
+      Object.assign(member!, fields);
+      const saved = await repository.save(member!);
+
+      const stored = await repository.findOne({ where: { id } });
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_UPDATED', actorId, id, previous, snapshot(stored!));
+      return saved;
     });
-
-    if (!member) {
-      throw new Error('Członek brygady nie znaleziony');
-    }
-
-    Object.assign(member, data);
-    return await this.memberRepository.save(member);
   }
 
   /**
    * Remove member from brigade
    */
-  async removeMember(id: number): Promise<void> {
-    const member = await this.memberRepository.findOne({ 
-      where: { id },
-      relations: ['brigade', 'brigade.serviceTasks']
-    });
-    if (!member) {
-      throw new Error('Członek brygady nie znaleziony');
-    }
+  async removeMember(id: number, actorId: number): Promise<void> {
+    const ended = await AppDataSource.transaction(async (manager) => {
+      const repository = manager.getRepository(BrigadeMember);
+      // Blokada wiersza: dwa równoległe usunięcia nie mogą zakończyć go dwa razy
+      if (!await repository.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } })) {
+        throw new Error('Członek brygady nie znaleziony');
+      }
+      const member = (await repository.findOne({
+        where: { id },
+        relations: ['brigade', 'brigade.serviceTasks'],
+      }))!;
 
-    const tasksCount = member.brigade?.serviceTasks?.length || 0;
-    const userId = member.userId;
-    const brigadeId = member.brigadeId;
+      // Historia zostaje: zamiast kasować kończymy członkostwo wczorajszą datą
+      const yesterday = previousDay(warsawDay());
+      if (member.validTo && isoDay(member.validTo) <= yesterday) return null;
 
-    // Historia zostaje: zamiast kasować kończymy członkostwo wczorajszą datą
-    const yesterday = isoDay(new Date(Date.now() - 24 * 60 * 60 * 1000));
-    if (!member.validTo || isoDay(member.validTo) > yesterday) {
+      const previous = snapshot(member);
       member.validTo = yesterday as unknown as Date;
-      await this.memberRepository.save(member);
-    }
+      await repository.save(member);
+      await recordBrigadeMemberAudit(manager, 'BRIGADE_MEMBER_ENDED', actorId, id, previous, snapshot(member));
 
-    // NOWE: Powiadom usuniętego członka
-    if (userId && tasksCount > 0) {
+      return {
+        userId: member.userId,
+        brigadeId: member.brigadeId,
+        tasksCount: member.brigade?.serviceTasks?.length || 0,
+      };
+    });
+
+    // NOWE: Powiadom usuniętego członka (po zatwierdzeniu transakcji)
+    if (ended && ended.userId && ended.tasksCount > 0) {
       const BrigadeNotificationService = (await import('./BrigadeNotificationService')).default;
-      await BrigadeNotificationService.notifyMemberRemoved(brigadeId, userId, tasksCount);
+      await BrigadeNotificationService.notifyMemberRemoved(ended.brigadeId, ended.userId, ended.tasksCount);
     }
   }
 
@@ -283,7 +316,7 @@ export class BrigadeService {
       .leftJoinAndSelect('member.user', 'user')
       .leftJoinAndSelect('user.role', 'role')
       .where('member.brigadeId = :brigadeId', { brigadeId })
-      .andWhere('(member.validTo IS NULL OR member.validTo >= :today)', { today: isoDay() });
+      .andWhere('(member.validTo IS NULL OR member.validTo >= :today)', { today: warsawDay() });
 
     if (filters?.active !== undefined) {
       queryBuilder.andWhere('member.active = :active', {
@@ -303,7 +336,7 @@ export class BrigadeService {
     return await this.memberRepository.find({
       where: [
         { userId, active: true, validTo: IsNull() },
-        { userId, active: true, validTo: MoreThanOrEqual(isoDay() as unknown as Date) },
+        { userId, active: true, validTo: MoreThanOrEqual(warsawDay() as unknown as Date) },
       ],
       relations: ['brigade'],
       order: { validFrom: 'DESC' },

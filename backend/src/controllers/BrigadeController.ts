@@ -218,7 +218,7 @@ export class BrigadeController {
         validFrom: new Date(validFrom),
         validTo: validTo ? new Date(validTo) : undefined,
         active,
-      });
+      }, req.userId as number);
 
       res.status(201).json({
         success: true,
@@ -278,7 +278,7 @@ export class BrigadeController {
         data.validTo = new Date(data.validTo);
       }
 
-      const member = await this.brigadeService.updateMember(Number(memberId), data);
+      const member = await this.brigadeService.updateMember(Number(memberId), data, req.userId as number);
 
       res.json({
         success: true,
@@ -301,7 +301,7 @@ export class BrigadeController {
   removeMember = async (req: Request, res: Response): Promise<void> => {
     try {
       const { memberId } = req.params;
-      await this.brigadeService.removeMember(Number(memberId));
+      await this.brigadeService.removeMember(Number(memberId), req.userId as number);
 
       res.json({
         success: true,

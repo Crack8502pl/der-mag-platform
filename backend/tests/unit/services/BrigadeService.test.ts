@@ -5,10 +5,13 @@ import { Brigade } from '../../../src/entities/Brigade';
 import { BrigadeMember } from '../../../src/entities/BrigadeMember';
 import { User } from '../../../src/entities/User';
 import { createMockRepository, createMockQueryBuilder } from '../../mocks/database.mock';
+import notifications from '../../../src/services/BrigadeNotificationService';
+import { previousDay, warsawDay } from '../../../src/utils/warsawDay';
 
 jest.mock('../../../src/config/database', () => ({
   AppDataSource: {
     getRepository: jest.fn(),
+    transaction: jest.fn(),
   },
 }));
 
@@ -35,6 +38,7 @@ describe('BrigadeService', () => {
   let mockBrigadeRepository: any;
   let mockMemberRepository: any;
   let mockUserRepository: any;
+  let mockQuery: jest.Mock;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -49,6 +53,11 @@ describe('BrigadeService', () => {
       if (name === 'User') return mockUserRepository;
       return mockBrigadeRepository;
     });
+
+    mockQuery = jest.fn();
+    (AppDataSource.transaction as jest.Mock).mockImplementation((work: any) =>
+      work({ getRepository: AppDataSource.getRepository, query: mockQuery })
+    );
 
     service = new BrigadeService();
   });
@@ -231,16 +240,21 @@ describe('BrigadeService', () => {
       const mockMember = { id: 10, brigadeId: 1, userId: 5 } as BrigadeMember;
       mockMemberRepository.create.mockReturnValue(mockMember);
       mockMemberRepository.save.mockResolvedValue(mockMember);
+      mockMemberRepository.findOne.mockResolvedValue({ ...mockMember, validFrom: '2024-01-01', active: true });
 
       const result = await service.addMember({
         brigadeId: 1,
         userId: 5,
         workDays: [1, 2, 3, 4, 5],
         validFrom: new Date('2024-01-01'),
-      });
+      }, 7);
 
       expect(mockMemberRepository.save).toHaveBeenCalled();
       expect(result).toEqual(mockMember);
+      expect(mockQuery).toHaveBeenCalledWith(
+        expect.stringContaining('INSERT INTO audit_logs'),
+        ['BRIGADE_MEMBER_ADDED', 7, expect.any(String)]
+      );
     });
 
     it('should throw error when brigade not found', async () => {
@@ -252,7 +266,7 @@ describe('BrigadeService', () => {
           userId: 1,
           workDays: [1],
           validFrom: new Date(),
-        })
+        }, 7)
       ).rejects.toThrow('Brygada nie znaleziona');
     });
 
@@ -266,7 +280,7 @@ describe('BrigadeService', () => {
           userId: 999,
           workDays: [1],
           validFrom: new Date(),
-        })
+        }, 7)
       ).rejects.toThrow('Użytkownik nie znaleziony');
     });
 
@@ -285,7 +299,7 @@ describe('BrigadeService', () => {
           userId: 5,
           workDays: [1, 2],
           validFrom: new Date(),
-        })
+        }, 7)
       ).rejects.toThrow('nakładającym się okresie czasu');
     });
 
@@ -305,7 +319,7 @@ describe('BrigadeService', () => {
           userId: 5,
           workDays: [1, 2],
           validFrom: new Date(),
-        })
+        }, 7)
       ).rejects.toThrow('nakładającym się okresie czasu');
 
       // Verify the overlap check is NOT scoped to a specific brigade
@@ -319,8 +333,6 @@ describe('BrigadeService', () => {
   });
 
   describe('removeMember', () => {
-    const day = (offset: number) =>
-      new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 
     it('ustawia validTo na wczoraj i nie kasuje wiersza', async () => {
       const mockMember = {
@@ -328,34 +340,44 @@ describe('BrigadeService', () => {
         userId: 5,
         brigadeId: 1,
         active: true,
+        validFrom: '2020-01-01',
         validTo: null,
         brigade: { serviceTasks: [] },
       } as any;
       mockMemberRepository.findOne.mockResolvedValue(mockMember);
 
-      await service.removeMember(10);
+      await service.removeMember(10, 7);
 
       expect(mockMemberRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ validTo: day(-1), active: true })
+        expect.objectContaining({ validTo: previousDay(warsawDay()), active: true })
       );
+      expect(mockQuery).toHaveBeenCalledTimes(1);
       expect(mockMemberRepository.remove).not.toHaveBeenCalled();
     });
 
-    it('nie zmienia wcześniejszej daty końca', async () => {
-      const mockMember = { id: 10, userId: 5, brigadeId: 1, validTo: '2020-01-01' } as any;
+    it('nie zmienia wcześniejszej daty końca i nie powiadamia ponownie', async () => {
+      const mockMember = {
+        id: 10,
+        userId: 5,
+        brigadeId: 1,
+        validTo: '2020-01-01',
+        brigade: { serviceTasks: [{ id: 1 }] },
+      } as any;
       mockMemberRepository.findOne.mockResolvedValue(mockMember);
 
-      await service.removeMember(10);
+      await service.removeMember(10, 7);
 
       expect(mockMember.validTo).toBe('2020-01-01');
       expect(mockMemberRepository.save).not.toHaveBeenCalled();
       expect(mockMemberRepository.remove).not.toHaveBeenCalled();
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(notifications.notifyMemberRemoved).not.toHaveBeenCalled();
     });
 
     it('should throw error when member not found', async () => {
       mockMemberRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.removeMember(999)).rejects.toThrow('Członek brygady nie znaleziony');
+      await expect(service.removeMember(999, 7)).rejects.toThrow('Członek brygady nie znaleziony');
     });
   });
 
