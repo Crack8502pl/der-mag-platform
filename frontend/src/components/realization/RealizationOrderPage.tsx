@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { BackButton } from '../common/BackButton';
 import { apiErrorMessage, realizationService } from '../../services/realization.service';
@@ -36,18 +36,19 @@ export const RealizationOrderPage: React.FC = () => {
   const activeTab: TabKey = TABS.find(tab => tab.key === tabParam)?.key ?? DEFAULT_TAB;
 
   const [reloadToken, setReloadToken] = useState(0);
-  // Wynik zapisany z kluczem zapytania; bez zgodnego klucza trwa ładowanie
-  const [result, setResult] = useState<{
-    key: string;
-    detail: OrderDetail | null;
-    error: string | null;
-  } | null>(null);
+  // Ostatnio wczytane szczegóły; odświeżenie w tle nie wraca do ekranu „Wczytywanie…”
+  const [loaded, setLoaded] = useState<{ orderId: number; detail: OrderDetail } | null>(null);
+  const [loadError, setLoadError] = useState<{ orderId: number; text: string } | null>(null);
+  const [refreshError, setRefreshError] = useState<{ orderId: number; text: string } | null>(null);
+  // Identyfikator zlecenia, dla którego szczegóły są już wczytane (do rozróżnienia błędu startowego od odświeżenia)
+  const loadedOrderRef = useRef<number | undefined>(undefined);
 
-  const requestKey = `${orderId ?? ''}|${reloadToken}`;
-  const currentResult = result?.key === requestKey ? result : null;
-  const loading = currentResult === null;
-  const detail = currentResult?.detail ?? null;
-  const error = orderId === undefined ? 'Nieprawidłowy adres zlecenia.' : currentResult?.error ?? null;
+  const detail = loaded && loaded.orderId === orderId ? loaded.detail : null;
+  const pageError = orderId === undefined
+    ? 'Nieprawidłowy adres zlecenia.'
+    : loadError && loadError.orderId === orderId ? loadError.text : null;
+  const loading = orderId !== undefined && detail === null && pageError === null;
+  const backgroundError = refreshError && refreshError.orderId === orderId ? refreshError.text : null;
 
   useEffect(() => {
     if (orderId === undefined) return;
@@ -56,15 +57,25 @@ export const RealizationOrderPage: React.FC = () => {
     realizationService
       .getOrderDetail(orderId)
       .then((data: OrderDetail) => {
-        if (!cancelled) setResult({ key: requestKey, detail: data, error: null });
+        if (cancelled) return;
+        loadedOrderRef.current = orderId;
+        setLoaded({ orderId, detail: data });
+        setLoadError(null);
+        setRefreshError(null);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setResult({ key: requestKey, detail: null, error: apiErrorMessage(err) });
+        if (cancelled) return;
+        const text = apiErrorMessage(err);
+        if (loadedOrderRef.current === orderId) {
+          setRefreshError({ orderId, text });
+        } else {
+          setLoadError({ orderId, text });
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [orderId, reloadToken, requestKey]);
+  }, [orderId, reloadToken]);
 
   const selectTab = (key: TabKey) => {
     setSearchParams(prev => {
@@ -116,10 +127,11 @@ export const RealizationOrderPage: React.FC = () => {
 
   const renderBody = () => {
     if (loading) return <p>Wczytywanie…</p>;
-    if (error || !detail) return <p className="realization-error" role="alert">{error}</p>;
+    if (pageError || !detail) return <p className="realization-error" role="alert">{pageError}</p>;
     return (
       <>
         {renderHeader(detail)}
+        {backgroundError && <p className="realization-error" role="alert">{backgroundError}</p>}
         <div className="realization-tabs" role="tablist" aria-label="Sekcje zlecenia">
           {TABS.map(tab => (
             <button
