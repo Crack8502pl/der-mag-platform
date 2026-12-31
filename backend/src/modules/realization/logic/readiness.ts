@@ -10,6 +10,7 @@ export interface ReadinessInput {
   requiresPrefabrication: boolean;
   release: { kind: ReleaseKind; reason: string } | null;
   auxiliaryTasks: AuxiliaryTaskInfo[];
+  shortages: Array<{ materialName: string; substitute: string | null; accepted: boolean; supplemented: boolean }>;
 }
 
 export interface ReadinessResult {
@@ -61,53 +62,98 @@ function auxiliaryWarnings(auxiliaryTasks: AuxiliaryTaskInfo[]): string[] {
   return warnings;
 }
 
+function shortageWarnings(shortages: ReadinessInput['shortages']): string[] {
+  return shortages
+    .filter((shortage) => !shortage.supplemented)
+    .map((shortage) =>
+      shortage.substitute
+        ? `Brak materiału: ${shortage.materialName} – zamiennik: ${shortage.substitute}`
+        : `Brak materiału: ${shortage.materialName} – do uzupełnienia na obiekcie`
+    );
+}
+
+/** Akceptacja pasująca do zadania: NO_LOGISTICS tylko bez logistyki, OVERRIDE tylko z logistyką. */
+function effectiveRelease(input: ReadinessInput): ReadinessInput['release'] {
+  const expected = input.subsystemTaskStatus === null ? 'NO_LOGISTICS' : 'OVERRIDE';
+  return input.release?.kind === expected ? input.release : null;
+}
+
+function isLogisticsReady(status: string, requiresPrefabrication: boolean): boolean {
+  return (requiresPrefabrication ? AFTER_PREFABRICATION : AFTER_COMPLETION).includes(status);
+}
+
+function releaseWarnings(input: ReadinessInput): string[] {
+  const { subsystemTaskStatus, requiresPrefabrication } = input;
+  const release = effectiveRelease(input);
+  if (!release || subsystemTaskStatus === 'CANCELLED') {
+    return [];
+  }
+  if (subsystemTaskStatus === null) {
+    return [`Zaakceptowano bez kompletacji: ${release.reason}`];
+  }
+  return isLogisticsReady(subsystemTaskStatus, requiresPrefabrication)
+    ? []
+    : [`Dopuszczone ręcznie mimo braków: ${release.reason}`];
+}
+
 export function computeReadiness(input: ReadinessInput): ReadinessResult {
-  const { orderTaskStatus, subsystemTaskStatus, requiresPrefabrication, release, auxiliaryTasks } = input;
+  const { orderTaskStatus, shortages } = input;
 
-  // a. Zadanie odebrane
-  if (orderTaskStatus === 'ACCEPTED') {
-    return { ready: true, stage: 'DONE', noLogistics: false, missing: [], warnings: [] };
-  }
-
-  // b. Prace rozpoczęte lub w odbiorze
-  if (orderTaskStatus === 'IN_PROGRESS' || orderTaskStatus === 'SUBMITTED' || orderTaskStatus === 'REJECTED') {
-    return { ready: true, stage: 'IN_PROGRESS', noLogistics: false, missing: [], warnings: [] };
-  }
-
-  // c. Zadanie usunięte ze zlecenia
+  // a. Zadanie usunięte ze zlecenia – bez adnotacji
   if (orderTaskStatus === 'REMOVED') {
     return { ready: false, stage: 'BLOCKED', noLogistics: false, missing: ['Zadanie usunięte ze zlecenia'], warnings: [] };
   }
 
-  // d. Zadanie anulowane w logistyce – potwierdzenie gotowości nie pomaga
-  if (subsystemTaskStatus === 'CANCELLED') {
-    return { ready: false, stage: 'BLOCKED', noLogistics: false, missing: ['Zadanie anulowane w logistyce'], warnings: [] };
-  }
-
-  // e. Zadanie bez SubsystemTask
-  if (subsystemTaskStatus === null) {
-    if (release) {
-      return {
-        ready: true,
-        stage: 'READY',
-        noLogistics: true,
-        missing: [],
-        warnings: [
-          `Bez logistyki – gotowość potwierdził kierownik: ${release.reason}`,
-          ...auxiliaryWarnings(auxiliaryTasks)
-        ]
-      };
-    }
+  // b. Zadanie odebrane, w realizacji lub w odbiorze – gotowość już nie jest oceniana
+  if (orderTaskStatus !== 'PLANNED') {
     return {
-      ready: false,
-      stage: 'BLOCKED',
-      noLogistics: true,
-      missing: ['Zadanie bez logistyki – wymaga potwierdzenia gotowości przez kierownika'],
-      warnings: auxiliaryWarnings(auxiliaryTasks)
+      ready: true,
+      stage: orderTaskStatus === 'ACCEPTED' ? 'DONE' : 'IN_PROGRESS',
+      noLogistics: false,
+      missing: [],
+      warnings: [...releaseWarnings(input), ...shortageWarnings(shortages)]
     };
   }
 
-  // f. Zadanie z logistyką
+  // c. Zadanie zaplanowane: logistyka, a potem niezaakceptowane braki
+  const result = computePlannedReadiness(input);
+  const blocking = shortages.filter((shortage) => !shortage.accepted && !shortage.supplemented);
+  if (blocking.length === 0) {
+    return result;
+  }
+  return {
+    ...result,
+    ready: false,
+    stage: result.noLogistics ? 'BLOCKED' : result.stage,
+    missing: [
+      ...result.missing,
+      ...blocking.map((shortage) => `Brak z magazynu: ${shortage.materialName} – wymaga akceptacji`)
+    ]
+  };
+}
+
+function computePlannedReadiness(input: ReadinessInput): ReadinessResult {
+  const { subsystemTaskStatus, requiresPrefabrication, auxiliaryTasks, shortages } = input;
+  const release = effectiveRelease(input);
+  const annotations = [...releaseWarnings(input), ...shortageWarnings(shortages)];
+
+  // Zadanie anulowane w logistyce – potwierdzenie gotowości nie pomaga
+  if (subsystemTaskStatus === 'CANCELLED') {
+    return { ready: false, stage: 'BLOCKED', noLogistics: false, missing: ['Zadanie anulowane w logistyce'], warnings: annotations };
+  }
+
+  // Zadanie bez SubsystemTask
+  if (subsystemTaskStatus === null) {
+    return {
+      ready: release !== null,
+      stage: release ? 'READY' : 'BLOCKED',
+      noLogistics: true,
+      missing: release ? [] : ['Zadanie bez logistyki – wymaga potwierdzenia gotowości przez kierownika'],
+      warnings: [...annotations, ...auxiliaryWarnings(auxiliaryTasks)]
+    };
+  }
+
+  // Zadanie z logistyką
   const st = subsystemTaskStatus;
   const completionDone = AFTER_COMPLETION.includes(st);
   const prefabDone = AFTER_PREFABRICATION.includes(st);
@@ -131,21 +177,13 @@ export function computeReadiness(input: ReadinessInput): ReadinessResult {
     missing.push('Prefabrykacja niezakończona');
   }
 
-  const logisticsReady = requiresPrefabrication ? prefabDone : completionDone;
-
   if (st === 'DEPLOYED' || st === 'VERIFIED') {
     warnings.push('Logistyka oznacza zadanie jako już zamontowane');
   }
 
-  let ready: boolean;
-  if (!logisticsReady && release) {
-    ready = true;
-    warnings.push(`Dopuszczone ręcznie mimo braków: ${release.reason}`);
-  } else {
-    ready = logisticsReady;
-  }
+  warnings.push(...annotations, ...auxiliaryWarnings(auxiliaryTasks));
 
-  warnings.push(...auxiliaryWarnings(auxiliaryTasks));
+  const ready = isLogisticsReady(st, requiresPrefabrication) || release !== null;
 
   return { ready, stage, noLogistics: false, missing, warnings };
 }
